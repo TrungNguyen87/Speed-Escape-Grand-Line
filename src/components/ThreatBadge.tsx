@@ -1,14 +1,14 @@
 import { Gauge, Skull } from 'lucide-react';
 import type { DifficultyInfo } from '../game/types';
 
-const TONE = ['text-sky-200 border-sky-300/50', 'text-teal-200 border-teal-300/50', 'text-amber-200 border-amber-300/60', 'text-orange-200 border-orange-300/60', 'text-rose-200 border-rose-300/70'];
+const TONE = ['bg-sky-200', 'bg-teal-200', 'bg-amber-200', 'bg-orange-300', 'bg-rose-300'];
 
 /** Measured difficulty of the current level: always a number and a name, never colour alone. */
 export function ThreatBadge({ difficulty }: { difficulty: DifficultyInfo }) {
   const Icon = difficulty.threat >= 9 ? Skull : Gauge;
   return (
     <span
-      className={`inline-flex items-center gap-1.5 rounded-md border bg-[#0b1526]/90 px-2 py-0.5 text-[11px] font-bold tabular-nums ${TONE[Math.floor((difficulty.threat - 1) / 2)]}`}
+      className={`inline-flex items-center gap-1.5 rounded-lg border-2 border-ink px-2 py-0.5 text-[11px] font-black text-ink tabular-nums shadow-[0_2px_0_#2b1d16] ${TONE[Math.floor((difficulty.threat - 1) / 2)]}`}
       title={`Estimated first-try clear chance: ${formatOdds(difficulty.clearOdds)}`}
     >
       <Icon className="w-3.5 h-3.5" />

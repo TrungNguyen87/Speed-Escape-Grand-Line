@@ -1,1 +1,174 @@
 @import "tailwindcss";
+
+/* Phones held sideways: little height, plenty of width. */
+@custom-variant short (@media (max-height: 520px));
+
+/* Latin subsets only: the game's text is English. */
+@font-face {
+  font-family: 'Lilita One';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url(../node_modules/@fontsource/lilita-one/files/lilita-one-latin-400-normal.woff2) format('woff2');
+}
+@font-face {
+  font-family: 'Nunito';
+  font-style: normal;
+  font-weight: 200 1000;
+  font-display: swap;
+  src: url(../node_modules/@fontsource-variable/nunito/files/nunito-latin-wght-normal.woff2) format('woff2');
+}
+
+@theme {
+  --font-sans: 'Nunito', ui-rounded, system-ui, sans-serif;
+  --font-display: 'Lilita One', 'Trebuchet MS', system-ui, sans-serif;
+
+  --color-ink: #2b1d16;
+  --color-parchment: #fff6da;
+  --color-parchment-deep: #f4e2b3;
+  --color-wood: #8a5a2b;
+  --color-gold: #ffc233;
+  --color-sea: #1d7fc4;
+  --color-deep: #0b2a4a;
+  --color-berry: #c92f2f;
+  --color-leaf: #1f8f57;
+
+  --animate-pop: pop 0.45s cubic-bezier(0.2, 1.6, 0.4, 1) both;
+  --animate-bob: bob 2.4s ease-in-out infinite;
+  --animate-bump: bump 0.3s ease-out;
+
+  @keyframes pop {
+    from {
+      transform: scale(0.4);
+      opacity: 0;
+    }
+    to {
+      transform: scale(1);
+      opacity: 1;
+    }
+  }
+  @keyframes bump {
+    from {
+      transform: scale(1.35);
+    }
+  }
+  @keyframes bob {
+    50% {
+      transform: translateY(-4px);
+    }
+  }
+}
+
+@layer components {
+  /* A parchment card with an inked edge: the surface for everything the player reads. */
+  .card {
+    background: linear-gradient(180deg, var(--color-parchment), #fbeac0);
+    color: var(--color-ink);
+    border: 3px solid var(--color-ink);
+    border-radius: 16px;
+    box-shadow:
+      inset 0 0 0 2px rgba(255, 255, 255, 0.55),
+      0 5px 0 rgba(43, 29, 22, 0.35);
+  }
+
+  /* Chunky buttons that sink when pressed. */
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.45rem;
+    border: 3px solid var(--color-ink);
+    border-radius: 14px;
+    font-family: var(--font-display);
+    letter-spacing: 0.02em;
+    color: var(--color-ink);
+    background: linear-gradient(180deg, #fffaeb, #f4e2b3);
+    box-shadow:
+      inset 0 2px 0 rgba(255, 255, 255, 0.6),
+      0 4px 0 var(--color-ink);
+    cursor: pointer;
+    transition:
+      transform 0.08s,
+      filter 0.15s;
+  }
+  .btn:hover {
+    filter: brightness(1.06) saturate(1.08);
+  }
+  .btn:active {
+    transform: translateY(3px);
+    box-shadow:
+      inset 0 2px 0 rgba(255, 255, 255, 0.6),
+      0 1px 0 var(--color-ink);
+  }
+  .btn:focus-visible {
+    outline: 3px solid #38bdf8;
+    outline-offset: 3px;
+  }
+  .btn:disabled {
+    filter: grayscale(0.8) brightness(0.85);
+    cursor: not-allowed;
+  }
+  .btn-gold {
+    background: linear-gradient(180deg, #ffe07a, #ffb11f);
+  }
+  .btn-red {
+    color: #fff8ec;
+    text-shadow: 0 2px 0 rgba(43, 29, 22, 0.6);
+    background: linear-gradient(180deg, #f4685a, #c92f2f);
+  }
+  .btn-sea {
+    color: #fff8ec;
+    text-shadow: 0 2px 0 rgba(43, 29, 22, 0.6);
+    background: linear-gradient(180deg, #4fbcf2, #1d7fc4);
+  }
+  .btn-leaf {
+    color: #fff8ec;
+    text-shadow: 0 2px 0 rgba(43, 29, 22, 0.6);
+    background: linear-gradient(180deg, #4ecb83, #1f8f57);
+  }
+
+  /* A key on a keyboard. */
+  .key {
+    display: inline-block;
+    min-width: 1.6em;
+    padding: 0 0.4em;
+    border: 2px solid var(--color-ink);
+    border-radius: 6px;
+    background: #fff;
+    color: var(--color-ink);
+    box-shadow: 0 2px 0 var(--color-ink);
+    font-weight: 800;
+    text-align: center;
+  }
+
+  /* Big outlined lettering over the 3D scene. */
+  .shout {
+    font-family: var(--font-display);
+    color: #ffd75e;
+    text-shadow:
+      -3px -3px 0 var(--color-ink),
+      3px -3px 0 var(--color-ink),
+      -3px 3px 0 var(--color-ink),
+      3px 3px 0 var(--color-ink),
+      0 -4px 0 var(--color-ink),
+      4px 0 0 var(--color-ink),
+      -4px 0 0 var(--color-ink),
+      0 9px 0 rgba(43, 29, 22, 0.45);
+  }
+  .shout-sm {
+    font-family: var(--font-display);
+    color: #fff;
+    text-shadow:
+      -2px -2px 0 var(--color-ink),
+      2px -2px 0 var(--color-ink),
+      -2px 2px 0 var(--color-ink),
+      2px 2px 0 var(--color-ink),
+      0 4px 0 rgba(43, 29, 22, 0.45);
+  }
+}
+
+html,
+body,
+#root {
+  font-family: var(--font-sans);
+}

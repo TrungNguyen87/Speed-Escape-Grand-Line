@@ -27,6 +27,8 @@ export class InputController {
   private jumpEdge = false;
   private slideEdge = false;
   private dashEdge = false;
+  /** A steering key pressed and released between two ticks still counts. */
+  private nudge = 0;
   private drag = { id: -1, x: 0, y: 0, startX: 0, startY: 0, at: 0, swiped: false, steer: 0, moved: 0 };
   private orbiting = -1;
   private orbitX = 0;
@@ -57,6 +59,8 @@ export class InputController {
     let steer = this.drag.steer;
     if (this.any(LEFT) || (side && this.any(UP))) steer -= 1;
     if (this.any(RIGHT) || (side && this.any(DOWN))) steer += 1;
+    if (steer === 0) steer = this.nudge;
+    this.nudge = 0;
     out.steer = Math.max(-1, Math.min(1, steer));
     out.jump = this.jumpEdge;
     out.jumpHeld = this.held.has('Space') || (!side && this.any(UP)) || performance.now() < this.touchHoldUntil;
@@ -82,6 +86,7 @@ export class InputController {
   readonly clear = (): void => {
     this.held.clear();
     this.jumpEdge = this.slideEdge = this.dashEdge = false;
+    this.nudge = 0;
     this.drag.id = -1;
     this.drag.steer = 0;
     this.orbiting = -1;
@@ -113,6 +118,8 @@ export class InputController {
     }
     this.held.add(e.code);
     const side = this.h.sideView();
+    if (LEFT.includes(e.code) || (side && UP.includes(e.code))) this.nudge = -1;
+    if (RIGHT.includes(e.code) || (side && DOWN.includes(e.code))) this.nudge = 1;
     if (e.code === 'Space' || (!side && UP.includes(e.code))) this.jumpEdge = true;
     else if ((!side && DOWN.includes(e.code)) || SLIDE.includes(e.code)) this.slideEdge = true;
     else if (DASH.includes(e.code)) this.dashEdge = true;

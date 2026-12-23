@@ -49,6 +49,16 @@ const additive = (color: THREE.ColorRepresentation, opacity: number, boost = 1.8
 const flat = (color: THREE.ColorRepresentation, opacity: number) =>
   new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false, side: THREE.DoubleSide });
 
+/** A round sign on the face of a hazard saying what to do: `up` = jump it, `down` = slide under it. */
+function cue(p: Parts, up: boolean, y: number, z: number): void {
+  p.cyl(0.42, 0.42, 0.08, '#2b1d16', 0, y, z, 20, [Math.PI / 2, 0, 0]);
+  p.cyl(0.35, 0.35, 0.1, '#fff6da', 0, y, z, 20, [Math.PI / 2, 0, 0]);
+  const tip = up ? 1 : -1;
+  for (const s of [-1, 1]) {
+    for (const lift of [0.09, -0.09]) p.box(0.29, 0.075, 0.03, '#d62828', s * 0.095, y + lift * tip, z + 0.06, [0, 0, -s * tip * 0.72]);
+  }
+}
+
 interface Built {
   group: THREE.Group;
   update?: (f: ObstacleFrame) => boolean | void;
@@ -67,7 +77,8 @@ function lowBarrier(o: Obstacle, saga: SagaConfig): Built {
     p.box(seg + 0.01, 0.34, 0.4, i % 2 ? '#f8fafc' : '#dc2626', x, LOW_BARRIER_H - 0.18, 0);
   }
   p.round(w - 0.2, 0.22, 0.3, 0.06, wood, 0, 0.34, 0);
-  const group = p.build(0.04);
+  cue(p, true, LOW_BARRIER_H - 0.18, 0.25);
+  const group = p.build(0.045);
   group.position.x = o.x;
   return { group };
 }
@@ -92,7 +103,8 @@ function highBeam(o: Obstacle, saga: SagaConfig): Built {
     p.cyl(0.12, 0.16, HIGH_BEAM_TOP + 0.3, '#3f2a14', s * (w / 2 + 0.06), (HIGH_BEAM_TOP + 0.3) / 2, 0, 8);
     p.ball(0.2, saga.palette.railColor, s * (w / 2 + 0.06), HIGH_BEAM_TOP + 0.42, 0, undefined, 8);
   }
-  const group = p.build(0.04);
+  cue(p, false, HIGH_BEAM_TOP - 0.55, 0.3);
+  const group = p.build(0.045);
   group.position.x = o.x;
   return { group };
 }
@@ -113,8 +125,9 @@ function barricade(o: Obstacle): Built {
     p.torus(0.385, 0.035, '#334155', x, 1.14, 0, [Math.PI / 2, 0, 0]);
     p.torus(0.385, 0.035, '#334155', x, 1.5, 0, [Math.PI / 2, 0, 0]);
   }
-  p.ball(0.14, '#dc2626', 0, 1.62, 0.36, undefined, 8);
-  const group = p.build(0.04);
+  // a painted cross: there is no way over or under
+  for (const s of [-1, 1]) p.box(0.17, 1.25, 0.05, '#e63946', 0, 0.66, 0.42, [0, 0, s * 0.72]);
+  const group = p.build(0.045);
   group.position.x = o.x;
   return { group };
 }
@@ -134,10 +147,13 @@ function boulder(o: Obstacle, saga: SagaConfig): Built {
     pos.setXYZ(i, v.x, v.y, v.z);
   }
   body.computeVertexNormals();
-  const p = new Parts().add(body, shade(saga.palette.sideWall, 0.02));
-  for (let i = 0; i < 6; i++) {
+  const stone = new THREE.Color('#b3a294').lerp(new THREE.Color(saga.palette.sideWall), 0.28);
+  const p = new Parts().add(body, stone);
+  for (let i = 0; i < 9; i++) {
     const dir = new THREE.Vector3(rand() - 0.5, rand() - 0.5, rand() - 0.5).normalize().multiplyScalar(o.radius * 0.9);
-    p.ball(0.2 + rand() * 0.14, i < 3 ? saga.palette.accent : shade(saga.palette.sideWall, 0.14), dir.x, dir.y, dir.z, undefined, 6);
+    // lighter chips and tufts of moss that show it rolling
+    if (i < 4) p.ball(0.26 + rand() * 0.16, '#6ba83f', dir.x, dir.y, dir.z, undefined, 8);
+    else p.ball(0.18 + rand() * 0.14, shade(stone, 0.14), dir.x, dir.y, dir.z, undefined, 6);
   }
   const rock = p.build(0.06);
   const group = new THREE.Group();

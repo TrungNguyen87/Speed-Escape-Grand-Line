@@ -30,6 +30,7 @@ export interface CameraTarget {
   vx: number;
   speed: number;
   sliding: boolean;
+  bursting: boolean;
 }
 
 export type CameraShot = 'run' | 'title' | 'victory' | 'ko';
@@ -61,6 +62,8 @@ export class CameraRig {
   private directorClock = 0;
   private directorCut = 0;
   private shake = 0;
+  private roll = 0;
+  private kick = 0;
   private snapNext = true;
   private readonly right = new THREE.Vector3();
 
@@ -135,7 +138,7 @@ export class CameraRig {
         return { px: x, py: y + eye, pz: -0.3, lx: x + vx * 0.14, ly: y + eye - 0.28, lz: -12, fov: 78 };
       }
       default:
-        return { px: x * 0.8, py: 6.0 + lift * 0.45, pz: 10.2, lx: x * 0.64, ly: 0.5 + lift * 0.35, lz: -13.5, fov: 57 };
+        return { px: x * 0.82, py: 4.9 + lift * 0.5, pz: 7.6, lx: x * 0.7, ly: 0.9 + lift * 0.4, lz: -11, fov: 60 };
     }
   }
 
@@ -165,9 +168,10 @@ export class CameraRig {
       const view = this.activeView;
       want = this.desired(view, t);
       if (view === 'fpv') rate = 22;
-      // pull back a touch as the pace picks up
+      // pull back a touch as the pace picks up, with a punch on every burst
       const rush = THREE.MathUtils.clamp((t.speed - 22) / 30, 0, 1);
-      want.fov += rush * 7;
+      this.kick += ((t.bursting ? 1 : 0) - this.kick) * (1 - Math.exp(-(t.bursting ? 12 : 3) * dt));
+      want.fov += rush * 7 + this.kick * 6;
     }
 
     // narrow (portrait) screens see less to the sides, so stand further back
@@ -175,8 +179,9 @@ export class CameraRig {
     if (shot !== 'title' && this.activeView !== 'fpv') {
       want.fov += narrow * 13;
     } else if (shot === 'title') {
+      // portrait: centre the captain and lift them clear of the buttons below
       want.lx += narrow * 1.7;
-      want.ly += narrow * 0.6;
+      want.ly -= narrow * 1.5;
       want.fov += narrow * 8;
     }
 
@@ -213,6 +218,10 @@ export class CameraRig {
       this.shake *= Math.exp(-7 * dt);
     }
     camera.lookAt(look);
+    // bank into lane changes in the close views
+    const banked = shot === 'run' && (this.activeView === 'chase' || this.activeView === 'rush' || this.activeView === 'fpv');
+    this.roll += ((banked ? -t.vx * 0.0028 : 0) - this.roll) * (1 - Math.exp(-9 * dt));
+    camera.rotateZ(this.roll);
     if (Math.abs(camera.fov - p.fov) > 0.01) {
       camera.fov = p.fov;
       camera.updateProjectionMatrix();

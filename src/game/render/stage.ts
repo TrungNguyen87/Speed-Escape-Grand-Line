@@ -36,6 +36,8 @@ export interface StageFrame {
   /** Standing on sea frozen by the Ice fruit. */
   iceFloe: boolean;
   showCaptain: boolean;
+  /** Turn the cast to the camera (title screen and victory pose). */
+  faceCamera: boolean;
   hideOverhead: boolean;
   /** Keep the menu backdrop clear of coins and chests. */
   hidePickups: boolean;
@@ -166,7 +168,9 @@ export class Stage {
     this.saga = saga;
     const p = saga.palette;
     const look = skyLook(saga);
-    this.scene.fog = new THREE.FogExp2(p.fogColor, saga.fogDensity);
+    // clear near the runner, fading into the horizon colour where the course streams in
+    const far = THREE.MathUtils.clamp(1.65 / saga.fogDensity, 190, 285);
+    this.scene.fog = new THREE.Fog(p.fogColor, far * 0.34, far);
     this.sky.apply(saga, look);
     this.ocean.apply(saga, look);
     this.scenery.apply(saga);
@@ -295,10 +299,13 @@ export class Stage {
     const { dt, time, runner } = f;
     const blasts: Obstacle[] = [];
 
-    const gate = this.startDock?.getObjectByName('gate');
-    if (gate) gate.visible = !f.hideOverhead;
+    for (const dock of [this.startDock, this.finishDock]) {
+      const gate = dock?.getObjectByName('gate');
+      if (gate) gate.visible = !f.hideOverhead;
+    }
     this.captain.root.position.set(runner.x, runner.y, runner.z);
     this.captain.root.visible = f.showCaptain;
+    this.turn(this.captain.root, f.faceCamera ? this.bearing(this.captain.root) * 0.92 : 0, dt);
     this.captain.update(f.pose, dt);
 
     this.floe.visible = f.iceFloe;
@@ -345,7 +352,7 @@ export class Stage {
     this.effects.update(dt, time, runner.z);
     this.sky.update(time, this.camera);
     this.ocean.update(time, runner.z);
-    this.scenery.update(runner.z);
+    this.scenery.update(time, runner.z);
     setSurfaceTime(time);
 
     this.sun.position.set(runner.x * 0.5 - 13, 30, runner.z + 8);
@@ -369,8 +376,18 @@ export class Stage {
       const x = THREE.MathUtils.clamp(past.x + side * (1.25 + (i >> 1) * 0.55), -TRACK_WIDTH / 2 + 0.4, TRACK_WIDTH / 2 - 0.4);
       mate.position.set(x, Math.max(0, past.y) + hop, runner.z + 0.8 + i * 0.55);
       mate.rotation.z = Math.sin(time * 11 + i * 1.9) * 0.08;
-      mate.rotation.y = f.pose.mode === 'idle' || f.pose.mode === 'victory' ? Math.PI : 0;
+      this.turn(mate, f.faceCamera ? this.bearing(mate) : 0, f.dt);
     });
+  }
+
+  /** The yaw that points a model (which faces -z) at the camera. */
+  private bearing(node: THREE.Object3D): number {
+    return Math.atan2(node.position.x - this.camera.position.x, node.position.z - this.camera.position.z);
+  }
+
+  private turn(node: THREE.Object3D, yaw: number, dt: number): void {
+    const d = Math.atan2(Math.sin(yaw - node.rotation.y), Math.cos(yaw - node.rotation.y));
+    node.rotation.y += d * (1 - Math.exp(-7 * dt));
   }
 
   render(grade: Grade): void {
@@ -387,7 +404,7 @@ export class Stage {
       this.pursuer = null;
     }
     if (this.startDock) disposeTree(this.startDock);
-    this.scenery.clear();
+    this.scenery.dispose();
     this.sky.dispose();
     this.ocean.dispose();
     this.effects.dispose();

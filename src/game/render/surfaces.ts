@@ -26,9 +26,9 @@ const BODY: Record<SurfaceKind, string> = {
   boost: /* glsl */ `
     float chevron = fract((vUv.y - abs(vUv.x - 0.5) * 0.55) * 2.2 - uTime * 2.4);
     float arrow = step(0.55, chevron) * step(0.08, vUv.x) * step(vUv.x, 0.92);
-    vec3 col = mix(vec3(0.005, 0.07, 0.19), vec3(0.15, 1.9, 2.5), arrow);
+    vec3 col = mix(vec3(0.005, 0.07, 0.19), vec3(0.1, 1.15, 1.55), arrow);
     float edge = step(vUv.x, 0.06) + step(0.94, vUv.x);
-    col = mix(col, vec3(2.4, 1.6, 0.1), edge);`,
+    col = mix(col, vec3(1.6, 1.1, 0.08), edge);`,
   ice: /* glsl */ `
     float streak = step(0.9, fract((vWorld.x + vWorld.z * 0.6) * 0.45 + noise(vWorld.xz * 0.3) * 0.6));
     float frost = noise(vWorld.xz * 2.4);

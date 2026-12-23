@@ -5,7 +5,9 @@
 import * as THREE from 'three';
 import { SoundEngine } from './audio';
 import { CAMERA_VIEWS, CameraRig, type CameraShot } from './camera';
+import { nextLesson, type Lesson } from './coach';
 import { InputController } from './input';
+import { LaneAssist } from './laneAssist';
 import { buildStoryLevel, storyDifficulty } from './pcg/calibration';
 import { measureLevel } from './pcg/difficulty';
 import { ENVELOPE, LevelBuilder, buildSequence, generateLevel, type Level } from './pcg/generate';
@@ -47,6 +49,7 @@ import {
   type RunnerState,
   type SimEvent,
 } from './sim/runner';
+import { StyleTracker, type StyleMove } from './style';
 import { Tile, type ChunkArchetype, type DevilFruitType, type Obstacle, type ObstacleKind } from './sim/types';
 import { SimWorld, laneCenterX } from './sim/world';
 import type {
@@ -98,6 +101,7 @@ const freshRun = () => ({
   fruit: null as DevilFruitType | null,
   fruitT: 0,
   poneglyph: false,
+  styleMoves: 0,
   banked: false,
   checkpoint: null as { z: number; x: number } | null,
   skills: { sniper: 4, slicer: 5, boost: 10, burn: 7, liberation: 16 },
@@ -152,6 +156,13 @@ export class GrandLineEngine {
   private bannerT = 0;
   private lastResult: RunResult | null = null;
   private disposed = false;
+  private readonly assist = new LaneAssist();
+  private readonly style = new StyleTracker();
+  private readonly seen: Set<string>;
+  private lesson: Lesson | null = null;
+  private lessonT = 0;
+  /** Seconds of gentle slow motion left, to give time to read a first-time prompt. */
+  private slowT = 0;
 
   constructor(
     private readonly container: HTMLElement,
@@ -159,7 +170,9 @@ export class GrandLineEngine {
     private readonly onSaveChange: (save: PlayerSave) => void
   ) {
     this.save = loadSave();
+    this.seen = new Set(this.save.seenHints);
     this.audio.setMuted(this.save.muted);
+    this.audio.setMusicEnabled(this.save.music);
     this.stage = new Stage(container, resolveQuality(this.save.quality));
     this.rig.setView(this.save.cameraView);
     this.input = new InputController(container, {
@@ -343,6 +356,10 @@ export class GrandLineEngine {
     this.splashed = false;
     this.run.shields = this.run.maxShields;
     this.input.clear();
+    this.assist.reset();
+    this.style.reset();
+    this.lesson = null;
+    this.slowT = 0;
     this.stage.captain.reset();
   }
 
@@ -500,6 +517,19 @@ export class GrandLineEngine {
     return this.save.muted;
   }
 
+  setLaneAssist(on: boolean): void {
+    this.save.laneAssist = on;
+    this.assist.reset();
+    this.persist();
+  }
+
+  setMusic(on: boolean): void {
+    this.save.music = on;
+    this.audio.unlock();
+    this.audio.setMusicEnabled(on);
+    this.persist();
+  }
+
   mobileJump(): void {
     this.input.jump();
   }
@@ -535,7 +565,9 @@ export class GrandLineEngine {
     } else if (this.phase === 'playing') {
       if (this.hitstop > 0) this.hitstop -= dt;
       else {
-        this.accumulator = Math.min(this.accumulator + dt, TICK * MAX_STEPS);
+        const pace = this.slowT > 0 ? 0.55 : 1;
+        if (this.slowT > 0) this.slowT -= dt;
+        this.accumulator = Math.min(this.accumulator + dt * pace, TICK * MAX_STEPS);
         while (this.accumulator >= TICK && this.phase === 'playing') {
           this.accumulator -= TICK;
           this.simulate();
@@ -545,6 +577,7 @@ export class GrandLineEngine {
       this.animateFinish(dt);
     }
     if (this.bannerT > 0 && this.phase !== 'paused' && (this.bannerT -= dt) <= 0) this.banner = null;
+    if (this.lessonT > 0 && this.phase !== 'paused' && (this.lessonT -= dt) <= 0) this.lesson = null;
     this.hudClock += dt;
     if (this.hudClock >= (this.phase === 'countdown' ? 0.03 : 0.066)) {
       this.hudClock = 0;
@@ -577,6 +610,7 @@ export class GrandLineEngine {
       this.cfg.baseSpeed = this.runSpeed();
       this.input.sample(controls);
       controls.steer *= this.rig.steerSign(this.stage.camera);
+      if (this.save.laneAssist) controls.steer = this.assist.apply(controls.steer, s.x, s.vx, s.grounded && s.onTile === Tile.ICE);
     }
     this.tick++;
 
@@ -585,11 +619,16 @@ export class GrandLineEngine {
     for (const e of this.events) this.onSimEvent(e, impact);
     if (!watching) this.applyRunRules();
     this.collect();
+    if (!watching) this.teach();
 
     if (s.fell) return this.finish('fell', 'Fell into the Grand Line sea!');
     if (s.hit !== NO_HIT && !this.absorbHit()) {
       const obstacle = s.hit === LAVA_HIT ? null : this.findObstacle((o) => o.id === s.hit);
       return this.finish('hit', s.hit === LAVA_HIT ? 'Incinerated by magma pool!' : HIT_REASON[obstacle?.kind ?? 'BARRICADE']);
+    }
+    if (!watching) {
+      const move = this.style.update(s, this.world);
+      if (move) this.reward(move);
     }
     if (this.level && s.z <= -this.level.length - 3) return this.finish('win');
 
@@ -599,6 +638,35 @@ export class GrandLineEngine {
     this.waveZ = Math.min(this.waveZ - chase * TICK, s.z + 44);
     if (!watching && s.cannonT <= 0 && this.waveZ <= s.z + 1.4) return this.finish('caught', `Caught by ${this.saga.pursuerName}!`);
     this.stream(1);
+  }
+
+  /** A skilful pass pays berries, keeps the combo going and tops up the Burst meter. */
+  private reward(move: StyleMove): void {
+    const run = this.run;
+    const s = this.state;
+    run.styleMoves++;
+    run.combo++;
+    run.comboT = 2.8;
+    const bonus = Math.round(10 * (1 + Math.min(1.5, run.combo * 0.08)));
+    run.berries += bonus;
+    s.dashCd = Math.max(0, s.dashCd - 0.6);
+    this.audio.playStyle();
+    this.stage.effects.floatText(`${move.label} +${bonus}`, move.color, s.x, s.y + 2.5, s.z - 2);
+  }
+
+  /** Explain each kind of hazard once, just before it first matters. */
+  private teach(): void {
+    if (this.tick % 6 !== 0 || this.lesson) return;
+    const lesson = nextLesson(this.world, this.state, this.seen);
+    if (!lesson) return;
+    this.seen.add(lesson.key);
+    this.save.seenHints = [...this.seen];
+    this.persist();
+    this.lesson = lesson;
+    this.lessonT = 2.8;
+    this.slowT = 1.1;
+    this.audio.playHint();
+    this.emit();
   }
 
   private onSimEvent(e: SimEvent, impact: number): void {
@@ -996,6 +1064,7 @@ export class GrandLineEngine {
       speedGained: speed,
       poneglyphFound: run.poneglyph,
       hitsTaken: run.hits,
+      styleMoves: run.styleMoves,
       reason,
     };
   }
@@ -1028,12 +1097,16 @@ export class GrandLineEngine {
     const ended = phase === 'victory' || phase === 'gameover' || phase === 'finishing';
     const won = ended && this.finishStyle === 'win';
     const shot: CameraShot = phase === 'title' ? 'title' : won ? 'victory' : ended ? 'ko' : 'run';
-    this.rig.update(this.stage.camera, { x, y, z, vx: s.vx, speed: s.speed, sliding: s.slideT > 0 }, shot, dt, this.clock);
+    const bursting = phase === 'playing' && (s.boostT > 0 || s.dashT > 0 || s.cannonT > 0);
+    this.rig.update(this.stage.camera, { x, y, z, vx: s.vx, speed: s.speed, sliding: s.slideT > 0, bursting }, shot, dt, this.clock);
+    const gapAhead = this.waveZ - s.z;
+    this.audio.setMood(
+      phase === 'title' || phase === 'victory' ? 'calm' : phase === 'paused' || phase === 'countdown' ? 'hushed' : phase !== 'playing' ? 'off' : gapAhead < 9 && this.mode !== 'watch' ? 'chase' : 'run'
+    );
 
     const running = phase === 'playing' || paused;
     const fruit = this.run.fruit;
-    const gear = this.gear();
-    this.stage.captain.setAura(fruit ? FRUIT_COLORS[fruit] : this.save.gearTier >= 4 && this.mode !== 'watch' ? gear.color : null);
+    this.stage.captain.setForm(this.mode === 'watch' ? 1 : this.save.gearTier, fruit ? FRUIT_COLORS[fruit] : null);
     this.stage.captain.setShield(this.run.shields > 0 || (running && s.invuln > 0.25));
 
     const title = phase === 'title';
@@ -1060,6 +1133,7 @@ export class GrandLineEngine {
       overGround: this.world.tileAt(x, z) !== Tile.GAP,
       iceFloe: fruit === 'ICE' && s.grounded && this.world.tileAt(x, z) === Tile.GAP,
       showCaptain: !this.rig.hidesRunner && !(this.finishStyle === 'fell' && ended && s.y < SEA_LEVEL),
+      faceCamera: title || (won && s.speed < 3),
       hideOverhead: this.rig.hidesOverhead || title,
       hidePickups: title,
       speedLines: running && boosting && !paused,
@@ -1133,6 +1207,7 @@ export class GrandLineEngine {
       countdown: this.phase === 'countdown' ? this.countdown : 0,
       cameraView: this.rig.view,
       difficulty: this.builder ? storyDifficulty(pace) : this.difficulty,
+      lesson: this.phase === 'playing' ? this.lesson : null,
     });
   }
 
@@ -1245,5 +1320,6 @@ export class GrandLineEngine {
     this.observer.disconnect();
     this.input.dispose();
     this.stage.dispose();
+    this.audio.dispose();
   }
 }

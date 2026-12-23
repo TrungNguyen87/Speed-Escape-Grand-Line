@@ -138,23 +138,36 @@ function phalanx(kit: Kit, saga: SagaConfig): void {
 }
 
 function sandStorm(kit: Kit, saga: SagaConfig): void {
-  const layers: THREE.Mesh[] = [];
+  // a twister of rounded dust clumps, ring stacked on ring and widening upwards
+  const rand = scatter(19);
+  const tones = [saga.palette.pursuerColor, '#e8b76a', '#f6d89a'];
+  const rings: THREE.Group[] = [];
   for (let i = 0; i < 9; i++) {
-    const radius = 2.6 + i * 1.05;
-    const material = kit.own(new THREE.MeshBasicMaterial({ color: shade(saga.palette.oceanColor, (i % 3) * 0.08), transparent: true, opacity: 0.72, side: THREE.DoubleSide }));
-    const mesh = new THREE.Mesh(new THREE.TorusGeometry(radius, 0.85, 7, 30, Math.PI * 1.7), material);
-    mesh.rotation.x = Math.PI / 2;
-    mesh.position.y = -0.5 + i * 1.25;
-    mesh.scale.y = 0.45;
-    layers.push(mesh);
-    kit.group.add(mesh);
+    const radius = 1.3 + i * 0.82;
+    const count = 7 + i * 2;
+    const p = new Parts();
+    for (let k = 0; k < count; k++) {
+      const a = (k / count) * Math.PI * 2 + rand() * 0.3;
+      const size = 0.62 + i * 0.05 + rand() * 0.42;
+      p.ball(size, tones[(k + i) % 3], Math.cos(a) * radius, rand() * 0.3, Math.sin(a) * radius * 0.5, [1.3, 0.66, 1], 10);
+    }
+    // planks and rocks caught in the wind
+    if (i % 3 === 2) {
+      p.box(1.7, 0.22, 0.42, '#8a5a2b', radius + 1.1, 0.3, 0, [0.3, 0.5, 0.4]);
+      p.ball(0.5, '#7c5c46', -radius - 0.9, -0.2, 0.2, undefined, 6);
+    }
+    const ring = kit.solid(p, 0.1);
+    ring.position.y = -0.6 + i * 1.12;
+    rings.push(ring);
+    kit.group.add(ring);
   }
-  eyes(kit, saga.palette.pursuerEmissive, 7.4, 2.4);
-  billow(kit, [saga.palette.oceanColor, saga.palette.oceanDeep], { count: 10, size: 1.6, y: -1.5, spread: 22, rows: 1, seed: 7, roll: 2.4 });
+  eyes(kit, saga.palette.pursuerEmissive, 7.2, 2.1);
+  billow(kit, [saga.palette.pursuerColor, '#e8b76a'], { count: 12, size: 1.3, y: -1.6, spread: 22, rows: 1, seed: 7, roll: 2.4 });
   kit.tick((t) => {
-    layers.forEach((l, i) => {
-      l.rotation.z = t * (3.2 - i * 0.18) * (i % 2 ? 1 : -1);
-      l.position.x = Math.sin(t * 1.6 + i * 0.6) * 0.9;
+    rings.forEach((ring, i) => {
+      // alternate directions so the funnel reads as churning
+      ring.rotation.y = t * (2.6 - i * 0.17) * (i % 2 ? 1 : -1);
+      ring.position.x = Math.sin(t * 1.7 + i * 0.55) * (0.3 + i * 0.09);
     });
   });
 }
@@ -222,28 +235,50 @@ function tidalWave(kit: Kit, saga: SagaConfig): void {
 
 function lightWall(kit: Kit, saga: SagaConfig): void {
   const rand = scatter(57);
+  // a slowly turning sunburst behind everything
+  const burst = new THREE.Group();
+  const ray = new THREE.Shape();
+  ray.moveTo(-0.75, 2.4);
+  ray.lineTo(0, 11.5);
+  ray.lineTo(0.75, 2.4);
+  const rayGeo = new THREE.ShapeGeometry(ray);
+  for (let i = 0; i < 14; i++) {
+    const m = new THREE.Mesh(rayGeo, kit.glow(i % 2 ? saga.palette.pursuerColor : saga.palette.pursuerEmissive, 0.34, 1));
+    m.rotation.z = (i / 14) * Math.PI * 2;
+    m.scale.y = i % 2 ? 0.72 : 1;
+    burst.add(m);
+  }
+  burst.position.set(0, 6, 1.6);
+  kit.group.add(burst);
   const beams: THREE.Mesh[] = [];
-  for (let i = 0; i < 17; i++) {
-    const h = 8 + rand() * 8;
-    const material = kit.glow(i % 3 ? saga.palette.pursuerColor : saga.palette.pursuerEmissive, 0.38, 1.3);
-    const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.35 + rand() * 0.5, 0.6 + rand() * 0.6, h, 10, 1, true), material);
-    beam.position.set(-11 + i * 1.4, h / 2 - 3, rand() * 1.5);
+  for (let i = 0; i < 12; i++) {
+    const h = 7 + rand() * 7;
+    const material = kit.glow(i % 3 ? saga.palette.pursuerColor : saga.palette.pursuerEmissive, 0.2, 1);
+    const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.28 + rand() * 0.3, 0.5 + rand() * 0.4, h, 10, 1, true), material);
+    const side = i % 2 ? 1 : -1;
+    beam.position.set(side * (5.2 + Math.floor(i / 2) * 1.35), h / 2 - 3, rand() * 1.2);
     beams.push(beam);
     kit.group.add(beam);
   }
-  const figure = new Parts()
-    .round(2.6, 3.6, 1.4, 0.5, '#fde047', 0, 4.4, 0)
-    .ball(1.1, '#fef9c3', 0, 7.2, 0)
-    .box(7.5, 0.5, 0.5, '#fde047', 0, 5.4, 0);
-  const body = kit.solid(figure, 0.12);
+  // a golden guardian mask: solid and inked, so the shape reads through the glare
+  const mask = new Parts()
+    .round(5.2, 5.6, 1.5, 1.6, '#f5b820', 0, 6, 0)
+    .round(4.1, 4.4, 1.6, 1.3, '#ffe27a', 0, 5.9, -0.14)
+    .round(0.7, 2.0, 0.5, 0.25, '#f5b820', 0, 5.6, -1.0)
+    .round(2.2, 0.36, 0.4, 0.16, '#8a5a12', 0, 3.9, -0.98);
+  for (const s of [-1, 1]) {
+    mask.round(1.6, 0.34, 0.4, 0.15, '#c98a14', s * 1.15, 7.45, -0.98, [0, 0, s * 0.24]);
+    mask.cone(0.6, 2.6, '#f5b820', s * 2.7, 9.2, 0, 6, [0, 0, -s * 0.55]);
+    mask.ball(0.55, '#fff6d0', s * 2.95, 4.4, -0.1, undefined, 10);
+  }
+  mask.cone(0.75, 3.1, '#ffe27a', 0, 10.1, 0, 6);
+  const body = kit.solid(mask, 0.14);
   kit.group.add(body);
-  const halo = new THREE.Mesh(new THREE.TorusGeometry(4.4, 0.24, 8, 48), kit.glow('#fff7ae', 0.9, 2.4));
-  halo.position.set(0, 6, 0.6);
-  kit.group.add(halo);
-  eyes(kit, '#ffffff', 7.3, 0.55, 0.3);
+  eyes(kit, '#ffffff', 6.7, 1.15, 0.52);
   kit.tick((t) => {
-    halo.rotation.z = t * 2;
-    body.position.y = Math.sin(t * 3) * 0.3;
+    burst.rotation.z = t * 0.5;
+    body.position.y = Math.sin(t * 3) * 0.35;
+    body.rotation.z = Math.sin(t * 1.3) * 0.05;
     beams.forEach((b, i) => {
       b.scale.x = b.scale.z = 0.8 + 0.35 * Math.abs(Math.sin(t * 6 + i));
     });
@@ -256,7 +291,7 @@ function magma(kit: Kit, saga: SagaConfig): void {
   const veins = kit.glow(saga.palette.pursuerEmissive, 0.95, 2.6);
   const embers: THREE.Mesh[] = [];
   for (let i = 0; i < 24; i++) {
-    const ember = new THREE.Mesh(new THREE.IcosahedronGeometry(0.35 + rand() * 0.55, 0), veins);
+    const ember = new THREE.Mesh(new THREE.OctahedronGeometry(0.18 + rand() * 0.34, 1), veins);
     ember.position.set(-11 + rand() * 22, -1 + rand() * 7, -2.4 - rand());
     embers.push(ember);
     kit.group.add(ember);
@@ -271,8 +306,20 @@ function magma(kit: Kit, saga: SagaConfig): void {
     fists.push(fist);
     kit.group.add(fist);
   }
+  const flames: THREE.Group[] = [];
+  for (let i = 0; i < 9; i++) {
+    const h = 2.2 + rand() * 2.4;
+    const flame = kit.solid(new Parts().cone(0.85, h, i % 2 ? '#f97316' : '#fbbf24', 0, h / 2, 0, 6).cone(0.45, h * 0.6, '#fde68a', 0, h * 0.3, -0.5, 6), 0.1);
+    flame.position.set(-10 + i * 2.5 + rand() * 0.8, 6.1 + rand() * 0.6, 0.2);
+    flames.push(flame);
+    kit.group.add(flame);
+  }
   eyes(kit, '#fde047', 6.6, 2);
   kit.tick((t) => {
+    flames.forEach((f, i) => {
+      f.scale.y = 0.8 + 0.45 * Math.abs(Math.sin(t * 6 + i * 1.7));
+      f.rotation.z = Math.sin(t * 4 + i) * 0.14;
+    });
     fists.forEach((f, i) => {
       f.position.z = -1 - Math.max(0, Math.sin(t * 2.4 + i * Math.PI)) * 2.6;
       f.position.y = 6.5 + Math.sin(t * 2.4 + i * Math.PI) * 0.8;
@@ -293,26 +340,32 @@ function gas(kit: Kit, saga: SagaConfig): void {
   });
 }
 
-function birdcage(kit: Kit, saga: SagaConfig): void {
-  const strings = new THREE.Group();
-  const material = kit.glow(saga.palette.pursuerEmissive, 0.85, 1.8);
-  for (let i = 0; i < 26; i++) {
-    const x = -11.5 + i * 0.92;
-    const curve = new THREE.QuadraticBezierCurve3(new THREE.Vector3(x, -3, 0), new THREE.Vector3(x * 0.92, 10, -1), new THREE.Vector3(0, 14, 1));
-    strings.add(new THREE.Mesh(new THREE.TubeGeometry(curve, 14, 0.07, 5), material));
+function furnaceGate(kit: Kit, saga: SagaConfig): void {
+  // a blazing iron portcullis that grinds forward
+  const gate = new Parts();
+  const iron = '#3d3a52';
+  for (let i = 0; i <= 14; i++) {
+    const x = -11 + (i * 22) / 14;
+    gate.cyl(0.24, 0.24, 11, iron, x, 5, 0, 8);
+    gate.cone(0.46, 1.5, '#e8e6f0', x, -1.2, 0, 6, [Math.PI, 0, 0]);
+    gate.cone(0.36, 0.9, '#f5c542', x, 11, 0, 6);
   }
-  for (const y of [1.5, 5, 8.5]) {
-    const band = new THREE.Mesh(new THREE.TorusGeometry(11.5 - y * 0.75, 0.07, 5, 48, Math.PI), material);
-    band.scale.set(1, 0.14, 1);
-    band.position.y = y;
-    strings.add(band);
+  for (const y of [1.2, 5.2, 9.4]) {
+    gate.box(23, 0.7, 0.62, iron, 0, y, 0);
+    for (let i = 0; i <= 14; i++) gate.ball(0.2, '#f5c542', -11 + (i * 22) / 14, y, -0.36, undefined, 8);
   }
-  kit.group.add(strings);
-  billow(kit, [saga.palette.pursuerColor, '#f97316', '#fb7185'], { count: 14, size: 1.35, y: -1.2, spread: 23, rows: 2, seed: 131, roll: 3.1 });
-  eyes(kit, '#fff1f2', 7.6, 1.8, 0.7);
+  for (const s of [-1, 1]) gate.round(1.6, 13, 1.6, 0.3, '#57506b', s * 12, 5, 0.3).ball(0.9, saga.palette.accent, s * 12, 12.4, 0.3, undefined, 14);
+  const body = kit.solid(gate, 0.13);
+  kit.group.add(body);
+  const heat = new THREE.Mesh(new THREE.PlaneGeometry(23, 11), kit.glow(saga.palette.pursuerEmissive, 0.34, 1.3));
+  heat.position.set(0, 5, 0.9);
+  kit.group.add(heat);
+  billow(kit, [saga.palette.pursuerColor, '#f97316', '#fbbf24'], { count: 14, size: 1.35, y: -1.2, spread: 23, rows: 2, seed: 131, roll: 3.1 });
+  eyes(kit, '#fff7d6', 7.4, 2.2, 0.85);
   kit.tick((t) => {
-    strings.scale.x = 1 + Math.sin(t * 2.2) * 0.02;
-    material.color.set(saga.palette.pursuerEmissive).multiplyScalar(1.5 + 0.6 * Math.sin(t * 7));
+    body.position.y = Math.abs(Math.sin(t * 7)) * 0.3;
+    heat.scale.y = 1 + Math.sin(t * 9) * 0.05;
+    (heat.material as THREE.MeshBasicMaterial).color.set(saga.palette.pursuerEmissive).multiplyScalar(1.2 + 0.4 * Math.sin(t * 11));
   });
 }
 
@@ -360,24 +413,50 @@ function dragon(kit: Kit, saga: SagaConfig): void {
 }
 
 function motherFlame(kit: Kit, saga: SagaConfig): void {
-  const orb = new THREE.Mesh(new THREE.SphereGeometry(4.2, 32, 24), kit.own(new THREE.MeshBasicMaterial({ color: new THREE.Color(saga.palette.pursuerEmissive).multiplyScalar(1.7), transparent: true })));
-  orb.position.y = 6.4;
-  const corona = new THREE.Mesh(new THREE.SphereGeometry(5.6, 24, 18), kit.glow(saga.palette.pursuerColor, 0.38, 1.4));
+  // a living sun: an inked fireball with a face, crowned with flame tongues
+  const core = new Parts()
+    .ball(4.1, '#f97316', 0, 0, 0, [1, 1, 0.8], 24)
+    .ball(3.35, '#fbbf24', 0, -0.15, -0.95, [1, 1, 0.75], 24)
+    .ball(2.3, '#fde68a', 0, -0.4, -1.75, [1, 0.95, 0.6], 20);
+  for (const s of [-1, 1]) {
+    core.ball(0.62, '#3b0d0c', s * 1.25, 0.45, -3.05, [0.8, 1.15, 0.5], 12);
+    core.ball(0.18, '#ffffff', s * 1.25 + 0.16, 0.72, -3.4, undefined, 8);
+    core.box(1.6, 0.34, 0.3, '#3b0d0c', s * 1.35, 1.55, -3.0, [0, 0, s * 0.42]);
+  }
+  // a wide toothy snarl
+  core.round(2.5, 0.95, 0.4, 0.4, '#3b0d0c', 0, -1.35, -3.0);
+  for (let i = 0; i < 5; i++) {
+    const x = -0.82 + i * 0.41;
+    core.cone(0.19, 0.42, '#fff7ed', x, -1.04, -3.24, 4, [Math.PI, 0, 0]).cone(0.17, 0.34, '#fff7ed', x + 0.2, -1.68, -3.24, 4);
+  }
+  const face = kit.solid(core, 0.16);
+  face.position.y = 6.4;
+  const crown = new THREE.Group();
+  for (let i = 0; i < 14; i++) {
+    const a = (i / 14) * Math.PI * 2;
+    const long = i % 2 === 0;
+    const tongue = kit.solid(new Parts().cone(long ? 1.05 : 0.8, long ? 3.6 : 2.4, long ? '#dc2626' : '#f97316', 0, long ? 5.3 : 4.8, 0, 7), 0.12);
+    tongue.rotation.z = a;
+    crown.add(tongue);
+  }
+  crown.position.set(0, 6.4, 0.7);
+  const corona = new THREE.Mesh(new THREE.SphereGeometry(5.4, 24, 18), kit.glow(saga.palette.pursuerColor, 0.14, 1));
   corona.position.y = 6.4;
-  kit.group.add(orb, corona);
+  kit.group.add(corona, crown, face);
   const rings: THREE.Mesh[] = [];
-  for (let i = 0; i < 3; i++) {
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(6.4 + i * 1.3, 0.16, 8, 64), kit.glow(i % 2 ? '#fef9c3' : '#f59e0b', 0.85, 2.2));
+  for (let i = 0; i < 2; i++) {
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(7 + i * 1.3, 0.13, 8, 64), kit.glow(i % 2 ? '#fef9c3' : '#f59e0b', 0.55, 1.3));
     ring.position.y = 6.4;
     rings.push(ring);
     kit.group.add(ring);
   }
-  const column = new THREE.Mesh(new THREE.CylinderGeometry(1.6, 3.4, 30, 20, 1, true), kit.glow('#ffd166', 0.45, 1.5));
-  column.position.y = 6;
-  kit.group.add(column);
-  billow(kit, ['#f59e0b', '#fde68a', '#f97316'], { count: 13, size: 1.4, y: -1.8, spread: 23, rows: 1, seed: 191, roll: 3 });
+  billow(kit, ['#f59e0b', '#fbbf24', '#f97316'], { count: 13, size: 1.4, y: -1.8, spread: 23, rows: 1, seed: 191, roll: 3 });
   kit.tick((t) => {
-    orb.scale.setScalar(1 + Math.sin(t * 6) * 0.035);
+    face.scale.setScalar(1 + Math.sin(t * 6) * 0.025);
+    face.position.y = 6.4 + Math.sin(t * 2.2) * 0.4;
+    crown.position.y = face.position.y;
+    crown.rotation.z = t * 0.45;
+    crown.scale.setScalar(1 + Math.sin(t * 9) * 0.04);
     corona.scale.setScalar(1 + Math.sin(t * 4 + 1) * 0.08);
     rings.forEach((r, i) => {
       r.rotation.x = t * (0.5 + i * 0.3);
@@ -394,7 +473,7 @@ const BUILDERS: Record<SagaConfig['pursuerType'], (kit: Kit, saga: SagaConfig) =
   LIGHT_WALL: lightWall,
   ADMIRAL_MAGMA: magma,
   SHINOKUNI_GAS: gas,
-  BIRDCAGE_FLAME: birdcage,
+  BIRDCAGE_FLAME: furnaceGate,
   DRUM_DRAGON: dragon,
   MOTHER_FLAME: motherFlame,
 };

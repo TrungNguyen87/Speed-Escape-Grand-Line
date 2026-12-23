@@ -1,6 +1,6 @@
 /**
- * Stylised sea (or sand sea, or cloud sea): summed Gerstner waves in world space, banded colour,
- * foam on the crests and around the bridge pillars.
+ * Stylised sea (or sand sea, or cloud sea): gentle Gerstner swell, a drifting net of light lines,
+ * foam rings around the bridge piles and a few crisp sun sparkles.
  */
 import * as THREE from 'three';
 import type { SagaConfig } from '../types';
@@ -19,13 +19,13 @@ export class Ocean {
         uTime: { value: 0 },
         uAmp: { value: 1 },
         uSpeed: { value: 1 },
+        uKind: { value: 0 },
         uShallow: { value: new THREE.Color() },
         uDeep: { value: new THREE.Color() },
         uFoam: { value: new THREE.Color('#ffffff') },
         uSky: { value: new THREE.Color() },
         uSun: { value: new THREE.Color() },
         uSunDir: { value: new THREE.Vector3(0, 1, 0) },
-        uGlint: { value: 1 },
       },
     ]);
     const material = new THREE.ShaderMaterial({
@@ -50,10 +50,9 @@ export class Ocean {
           vec4 world = modelMatrix * vec4(position, 1.0);
           vec2 p = world.xz;
           vec3 off = vec3(0.0), t = vec3(1.0, 0.0, 0.0), b = vec3(0.0, 0.0, 1.0);
-          wave(vec2(1.0, 0.35), 34.0, 0.12, 5.0, p, off, t, b);
-          wave(vec2(-0.6, 1.0), 21.0, 0.11, 4.0, p, off, t, b);
-          wave(vec2(0.2, -1.0), 12.0, 0.09, 3.4, p, off, t, b);
-          wave(vec2(1.0, -0.8), 7.0, 0.07, 2.6, p, off, t, b);
+          wave(vec2(1.0, 0.35), 36.0, 0.09, 5.0, p, off, t, b);
+          wave(vec2(-0.6, 1.0), 23.0, 0.08, 4.0, p, off, t, b);
+          wave(vec2(0.2, -1.0), 13.0, 0.06, 3.4, p, off, t, b);
           world.xyz += off;
           vHeight = off.y;
           vWorld = world.xyz;
@@ -63,44 +62,95 @@ export class Ocean {
           #include <fog_vertex>
         }`,
       fragmentShader: /* glsl */ `
-        uniform float uTime, uAmp, uGlint;
+        uniform float uTime, uAmp;
+        uniform int uKind; // 0 water, 1 sand, 2 cloud
         uniform vec3 uShallow, uDeep, uFoam, uSky, uSun, uSunDir;
         varying vec3 vWorld;
         varying vec3 vNormal2;
         varying float vHeight;
         #include <fog_pars_fragment>
-        float hash(vec2 p) { return fract(sin(dot(p, vec2(41.3, 289.1))) * 17231.11); }
+
+        vec2 hash2(vec2 p) {
+          return fract(sin(vec2(dot(p, vec2(127.1, 311.7)), dot(p, vec2(269.5, 183.3)))) * 43758.5453);
+        }
         float noise(vec2 p) {
           vec2 i = floor(p), f = fract(p);
           f = f * f * (3.0 - 2.0 * f);
-          return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
+          float a = hash2(i).x, b = hash2(i + vec2(1.0, 0.0)).x, c = hash2(i + vec2(0.0, 1.0)).x, d = hash2(i + vec2(1.0, 1.0)).x;
+          return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
         }
+        // distance to the nearest cell border of a slowly boiling Voronoi pattern
+        float cells(vec2 p) {
+          vec2 i = floor(p), f = fract(p);
+          float d1 = 8.0, d2 = 8.0;
+          for (int y = -1; y <= 1; y++) {
+            for (int x = -1; x <= 1; x++) {
+              vec2 g = vec2(float(x), float(y));
+              vec2 o = hash2(i + g);
+              o = 0.5 + 0.36 * sin(uTime * 0.9 + 6.2831 * o);
+              float d = length(g + o - f);
+              if (d < d1) { d2 = d1; d1 = d; } else if (d < d2) { d2 = d; }
+            }
+          }
+          return d2 - d1;
+        }
+
         void main() {
           vec3 n = normalize(vNormal2);
           vec3 v = normalize(cameraPosition - vWorld);
-          float h = clamp(vHeight / (2.4 * uAmp + 0.001) + 0.5, 0.0, 1.0);
-          vec3 col = mix(uDeep, uShallow, smoothstep(0.2, 0.85, h));
-          float light = max(dot(n, uSunDir), 0.0);
-          col *= 0.78 + 0.3 * step(0.32, light) + 0.12 * step(0.55, light);
-          float fres = pow(1.0 - max(dot(n, v), 0.0), 4.0);
-          col = mix(col, uSky, fres * 0.6);
-          vec3 r = reflect(-uSunDir, n);
-          col += uSun * step(0.93, pow(max(dot(r, v), 0.0), 22.0)) * 0.55 * uGlint;
-
-          // painted foam: crests, plus a wash along the bridge pillars
           vec2 q = vWorld.xz;
-          float ripple = noise(q * 0.55 + vec2(uTime * 0.7, -uTime * 0.4)) * 0.6 + noise(q * 1.7 - uTime * 0.9) * 0.4;
-          float crest = smoothstep(0.78, 0.84, h + (ripple - 0.5) * 0.35);
-          float bridge = (1.0 - smoothstep(7.6, 10.8, abs(q.x) + (ripple - 0.5) * 3.0)) * step(0.45, ripple);
-          float lines = step(0.83, ripple) * step(0.45, noise(q * 0.12 + uTime * 0.05)) * 0.35;
-          col = mix(col, uFoam, clamp(crest * 0.75 + bridge * 0.55 + lines, 0.0, 1.0));
+          float dist = length(cameraPosition.xz - q);
+          float near = 1.0 - smoothstep(45.0, 140.0, dist);
+          float h = clamp(vHeight / (1.9 * uAmp + 0.001) + 0.5, 0.0, 1.0);
+          float patches = noise(q * 0.035 + vec2(uTime * 0.03, 0.0));
+          vec3 col = mix(uDeep, uShallow, smoothstep(0.25, 0.75, patches * 0.65 + h * 0.35));
+
+          if (uKind == 0) {
+            // two nets of light: broad and soft, fine and bright
+            vec2 warp = vec2(noise(q * 0.19 + uTime * 0.1), noise(q * 0.19 - uTime * 0.12)) * 1.4;
+            float broad = 1.0 - smoothstep(0.02, 0.16, cells(q * 0.12 + warp * 0.3));
+            col = mix(col, uShallow * 1.18 + 0.02, broad * 0.5 * (0.35 + 0.65 * near));
+            float fine = 1.0 - smoothstep(0.012, 0.075, cells(q * 0.27 + warp * 0.55 + 11.0));
+            col = mix(col, uFoam, fine * 0.34 * near * smoothstep(0.35, 0.75, noise(q * 0.07 + 5.0)));
+          } else if (uKind == 1) {
+            // wind ripples on the dunes
+            float warp = noise(q * 0.09) * 7.0;
+            float ripple = sin(q.y * 1.25 + q.x * 0.45 + warp);
+            col = mix(col, uShallow * 1.15, smoothstep(0.72, 0.98, ripple) * 0.5 * near);
+            col = mix(col, uDeep * 0.92, smoothstep(0.72, 0.98, -ripple) * 0.35 * near);
+          } else {
+            // billows of cloud seen from above
+            float puff = noise(q * 0.11 + uTime * 0.05) * 0.65 + noise(q * 0.27 - uTime * 0.07) * 0.35;
+            col = mix(uDeep, uShallow, smoothstep(0.32, 0.5, puff));
+            col = mix(col, vec3(1.0), smoothstep(0.62, 0.68, puff) * 0.75);
+          }
+
+          float light = max(dot(n, uSunDir), 0.0);
+          col *= 0.9 + 0.14 * step(0.35, light) + 0.06 * step(0.6, light);
+          float fres = pow(1.0 - max(dot(n, v), 0.0), 4.0);
+          col = mix(col, uSky, fres * (uKind == 0 ? 0.55 : 0.2));
+
+          if (uKind == 0) {
+            // crisp sun sparkles
+            vec3 r = reflect(-uSunDir, n);
+            float glint = pow(max(dot(r, v), 0.0), 40.0);
+            vec2 cell = floor(q * 1.6);
+            float twinkle = step(0.975, hash2(cell).x) * step(0.4, sin(uTime * 5.0 + hash2(cell).y * 40.0));
+            col += uSun * (twinkle * smoothstep(0.02, 0.3, glint) * near * 1.6 + step(0.6, glint) * 0.18);
+
+            // foam rings around the piles (x = +-6.7, every 18 units from z = -9)
+            vec2 pile = vec2(abs(q.x) - 6.7, mod(q.y + 9.0 + 9.0, 18.0) - 9.0);
+            float ring = length(pile) + (noise(q * 1.8 + uTime) - 0.5) * 0.45;
+            float foam = step(ring, 1.15) + (1.0 - smoothstep(0.06, 0.12, abs(ring - 1.65 - 0.25 * sin(uTime * 1.7))));
+            col = mix(col, uFoam, clamp(foam, 0.0, 1.0) * 0.85 * near);
+          }
           gl_FragColor = vec4(col, 1.0);
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
           #include <fog_fragment>
         }`,
     });
-    const geo = new THREE.PlaneGeometry(520, 520, segments, segments);
+    const geo = new THREE.PlaneGeometry(620, 620, segments, segments);
     geo.rotateX(-Math.PI / 2);
     this.mesh = new THREE.Mesh(geo, material);
     this.mesh.position.y = SEA_LEVEL;
@@ -115,16 +165,16 @@ export class Ocean {
     this.uniforms.uSky.value.set(saga.palette.skyBottom);
     this.uniforms.uSun.value.copy(look.sunColor);
     this.uniforms.uSunDir.value.copy(look.sunDir);
-    this.uniforms.uFoam.value.set(sand ? '#f6dca4' : cloud ? '#ffffff' : saga.sagaId === 8 ? '#ffd1e3' : '#eafcff');
-    this.uniforms.uAmp.value = sand ? 0.9 : cloud ? 0.75 : saga.sagaId === 10 || saga.sagaId === 4 ? 1.35 : 1;
-    this.uniforms.uSpeed.value = sand ? 0.18 : cloud ? 0.35 : 1;
-    this.uniforms.uGlint.value = sand || cloud ? 0.15 : 1;
+    this.uniforms.uFoam.value.set(sand ? '#fbe3b0' : '#effdff');
+    this.uniforms.uKind.value = sand ? 1 : cloud ? 2 : 0;
+    this.uniforms.uAmp.value = sand ? 0.9 : cloud ? 0.8 : saga.sagaId === 10 || saga.sagaId === 4 ? 1.35 : 1;
+    this.uniforms.uSpeed.value = sand ? 0.12 : cloud ? 0.3 : 1;
   }
 
   update(time: number, z: number): void {
     this.uniforms.uTime.value = time;
     // snap so the vertex grid never appears to slide under the waves
-    this.mesh.position.z = Math.round((z - 120) / 8) * 8;
+    this.mesh.position.z = Math.round((z - 150) / 8) * 8;
   }
 
   dispose(): void {

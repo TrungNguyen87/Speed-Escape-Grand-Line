@@ -49,24 +49,24 @@ export function HubModal({ engine, save, initialTab = 'upgrades', onClose, onPla
   };
 
   return (
-    <div className="fixed inset-0 z-40 flex items-center justify-center bg-[#060f1e]/80 p-3 sm:p-6">
-      <div className="w-full max-w-4xl max-h-[88vh] flex flex-col rounded-2xl border border-amber-400/40 bg-[#0e1b30] text-amber-50 shadow-2xl overflow-hidden">
+    <div className="fixed inset-0 z-40 flex items-center justify-center bg-deep/70 p-3 sm:p-6">
+      <div className="w-full max-w-4xl max-h-[88vh] flex flex-col rounded-2xl border-[3px] border-ink bg-[#0e1b30] text-amber-50 shadow-[0_8px_0_rgba(43,29,22,0.45)] overflow-hidden">
         {/* Header */}
-        <div className="flex items-center justify-between px-5 py-3.5 border-b border-amber-400/25 bg-[#091323]">
+        <div className="flex items-center justify-between px-5 py-3 border-b-[3px] border-ink bg-parchment text-ink">
           <div className="flex items-center gap-3">
-            <Anchor className="w-5 h-5 text-amber-400" />
-            <h2 className="text-lg font-black tracking-wide uppercase">Grand Line Hub</h2>
+            <Anchor className="w-5 h-5 text-wood" />
+            <h2 className="text-2xl font-display tracking-wide">Grand Line Hub</h2>
           </div>
           <div className="flex items-center gap-4">
-            <div className="text-sm font-bold text-amber-300 tabular-nums">
+            <div className="text-sm font-black tabular-nums">
               {save.berries.toLocaleString()} B
             </div>
-            <div className="hidden sm:block text-xs font-semibold text-sky-300 tabular-nums">
+            <div className="hidden sm:block text-xs font-black text-sea tabular-nums">
               SPD {save.speedStat.toLocaleString()}
             </div>
             <button
               onClick={onClose}
-              className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-amber-100 cursor-pointer"
+              className="btn p-1.5 !rounded-lg"
               aria-label="Close Hub"
             >
               <X className="w-5 h-5" />
@@ -75,7 +75,7 @@ export function HubModal({ engine, save, initialTab = 'upgrades', onClose, onPla
         </div>
 
         {/* Tabs */}
-        <div className="flex border-b border-slate-700/80 bg-[#0b1526] px-2 pt-2 gap-1 overflow-x-auto">
+        <div className="flex shrink-0 border-b-[3px] border-ink bg-parchment-deep px-2 pt-2 gap-1.5 overflow-x-auto">
           {(
             [
               ['upgrades', 'Shipwright & Gears', Zap],
@@ -88,10 +88,8 @@ export function HubModal({ engine, save, initialTab = 'upgrades', onClose, onPla
             <button
               key={key}
               onClick={() => setTab(key)}
-              className={`flex items-center gap-2 px-4 py-2.5 text-sm font-bold rounded-t-xl border-b-2 transition-colors cursor-pointer whitespace-nowrap ${
-                tab === key
-                  ? 'bg-[#0e1b30] text-amber-300 border-amber-400'
-                  : 'text-slate-400 border-transparent hover:text-amber-100'
+              className={`flex items-center gap-2 px-4 py-2 text-sm font-display rounded-t-xl border-[3px] border-b-0 border-ink transition-colors cursor-pointer whitespace-nowrap ${
+                tab === key ? 'bg-[#0e1b30] text-amber-200' : 'bg-white/60 text-ink hover:bg-white'
               }`}
             >
               <Icon className="w-4 h-4" />
@@ -120,7 +118,7 @@ export function HubModal({ engine, save, initialTab = 'upgrades', onClose, onPla
                   <button
                     disabled={save.berries < speedCost}
                     onClick={() => engine.buySpeedUpgrade()}
-                    className="w-full py-2 rounded-lg font-black text-sm tabular-nums bg-amber-500 hover:bg-amber-400 disabled:bg-slate-700 disabled:text-slate-400 text-slate-950 cursor-pointer"
+                    className="btn btn-gold w-full py-1.5 text-sm tabular-nums"
                   >
                     Upgrade · {speedCost.toLocaleString()} B
                   </button>
@@ -141,7 +139,7 @@ export function HubModal({ engine, save, initialTab = 'upgrades', onClose, onPla
                   <button
                     disabled={save.berries < jumpCost || save.jumpUpgradeLevel >= 12}
                     onClick={() => engine.buyJumpUpgrade()}
-                    className="w-full py-2 rounded-lg font-black text-sm tabular-nums bg-sky-500 hover:bg-sky-400 disabled:bg-slate-700 disabled:text-slate-400 text-slate-950 cursor-pointer"
+                    className="btn btn-sea w-full py-1.5 text-sm tabular-nums"
                   >
                     {save.jumpUpgradeLevel >= 12 ? 'MAXED' : `Upgrade · ${jumpCost.toLocaleString()} B`}
                   </button>
@@ -204,7 +202,7 @@ export function HubModal({ engine, save, initialTab = 'upgrades', onClose, onPla
                 <button
                   disabled={save.berries < 220}
                   onClick={handleRoll}
-                  className="px-5 py-2.5 rounded-xl font-black text-sm bg-amber-500 hover:bg-amber-400 disabled:bg-slate-700 disabled:text-slate-400 text-slate-950 cursor-pointer tabular-nums"
+                  className="btn btn-gold px-5 py-2 text-sm tabular-nums"
                 >
                   Open Barrel · 220 B
                 </button>
@@ -271,7 +269,7 @@ export function HubModal({ engine, save, initialTab = 'upgrades', onClose, onPla
                     <button
                       disabled={lvl >= 6 || save.berries < cost}
                       onClick={() => engine.buyHaki(key)}
-                      className="w-full py-2 rounded-lg font-black text-xs tabular-nums bg-slate-200 hover:bg-white disabled:bg-slate-800 disabled:text-slate-500 text-slate-950 cursor-pointer"
+                      className="btn w-full py-1.5 text-xs tabular-nums"
                     >
                       {lvl >= 6 ? 'MASTERED' : `Train · ${cost.toLocaleString()} B`}
                     </button>
@@ -294,7 +292,7 @@ export function HubModal({ engine, save, initialTab = 'upgrades', onClose, onPla
                 <button
                   disabled={save.speedStat < rebirthReq}
                   onClick={() => engine.doRebirth()}
-                  className="flex items-center gap-2 px-5 py-2.5 rounded-xl font-black text-sm bg-rose-500 hover:bg-rose-400 disabled:bg-slate-800 disabled:text-slate-500 text-white cursor-pointer tabular-nums"
+                  className="btn btn-red px-5 py-2 text-sm tabular-nums"
                 >
                   <RefreshCw className="w-4 h-4" />
                   Rebirth ({rebirthReq.toLocaleString()} SPD)
@@ -344,7 +342,7 @@ export function HubModal({ engine, save, initialTab = 'upgrades', onClose, onPla
                     onPlayLevel(selectedSaga.levelRange[0]);
                     onClose();
                   }}
-                  className="flex items-center gap-2 px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-sm cursor-pointer"
+                  className="btn btn-gold px-4 py-2 text-sm"
                 >
                   <Compass className="w-4 h-4" />
                   Sail Lv. {selectedSaga.levelRange[0]}

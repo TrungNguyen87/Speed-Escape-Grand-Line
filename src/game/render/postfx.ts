@@ -57,7 +57,7 @@ const GRADE_SHADER = {
       float a = atan(c.y, c.x);
       float streak = step(0.985, fract(sin(floor(a * 70.0) * 91.7 + floor(uTime * 18.0)) * 4375.5));
       col += streak * smoothstep(0.62, 1.0, r) * uRush * uRush * 0.5;
-      col *= 1.0 - smoothstep(0.55, 1.25, r) * 0.42;
+      col *= 1.0 - smoothstep(0.6, 1.3, r) * 0.3;
       float pulse = 0.75 + 0.25 * sin(uTime * 8.0);
       col = mix(col, vec3(0.6, 0.02, 0.02), smoothstep(0.45, 1.05, r) * uDanger * pulse * 0.75);
       col = mix(col, uFlashColor, uFlash * (0.35 + edge * 0.45));
@@ -74,7 +74,7 @@ export class PostFx {
     const target = new THREE.WebGLRenderTarget(width, height, { type: THREE.HalfFloatType, samples: 4 });
     this.composer = new EffectComposer(renderer, target);
     this.composer.addPass(new RenderPass(scene, camera));
-    this.bloom = new UnrealBloomPass(new THREE.Vector2(width, height), 0.42, 0.45, 1.05);
+    this.bloom = new UnrealBloomPass(new THREE.Vector2(width, height), 0.3, 0.4, 1.12);
     this.composer.addPass(this.bloom);
     this.grade = new ShaderPass(GRADE_SHADER);
     this.composer.addPass(this.grade);

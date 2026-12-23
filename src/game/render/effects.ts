@@ -1,5 +1,6 @@
 /** Particles, ambient weather, speed trail, shockwaves, floating numbers and speed lines. */
 import * as THREE from 'three';
+import { DISPLAY_FONT } from './signs';
 import type { SagaConfig } from '../types';
 import { scatter } from './toon';
 
@@ -319,18 +320,18 @@ export class Effects {
     let tex = this.textTextures.get(key);
     if (!tex) {
       const canvas = document.createElement('canvas');
-      canvas.width = 256;
+      canvas.width = 512;
       canvas.height = 96;
       const ctx = canvas.getContext('2d')!;
-      ctx.font = '900 56px system-ui, sans-serif';
+      ctx.font = `60px ${DISPLAY_FONT}`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.lineJoin = 'round';
       ctx.lineWidth = 12;
       ctx.strokeStyle = '#1b1024';
-      ctx.strokeText(text, 128, 48);
+      ctx.strokeText(text, 256, 48, 488);
       ctx.fillStyle = color;
-      ctx.fillText(text, 128, 48);
+      ctx.fillText(text, 256, 48, 488);
       tex = new THREE.CanvasTexture(canvas);
       tex.colorSpace = THREE.SRGBColorSpace;
       this.textTextures.set(key, tex);
@@ -403,7 +404,7 @@ export class Effects {
       }
       t.sprite.position.y += dt * 2.6;
       const s = Math.min(1, t.age * 9) * 1.5;
-      t.sprite.scale.set(s * 1.6, s * 0.6, 1);
+      t.sprite.scale.set(s * 3.2, s * 0.6, 1);
       t.sprite.material.opacity = Math.min(1, (0.8 - t.age) * 3);
     }
   }

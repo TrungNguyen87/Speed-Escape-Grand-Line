@@ -1,62 +1,57 @@
+const INK = '#2b1d16';
+const FONT = "'Lilita One', 'Trebuchet MS', system-ui, sans-serif";
+
+/** Outlined lettering with a hard drop, as on a painted ship's board. */
+function Word({ y, size, fill, children, spacing = 1 }: { y: number; size: number; fill: string; children: string; spacing?: number }) {
+  const shared = { x: 280, textAnchor: 'middle' as const, fontFamily: FONT, fontSize: size, letterSpacing: spacing };
+  return (
+    <>
+      <text {...shared} y={y + 7} fill={INK} stroke={INK} strokeWidth={13} strokeLinejoin="round">
+        {children}
+      </text>
+      <text {...shared} y={y} fill={fill} stroke={INK} strokeWidth={12} strokeLinejoin="round" paintOrder="stroke">
+        {children}
+      </text>
+    </>
+  );
+}
+
 export function TitleLockup() {
   return (
-    <svg
-      viewBox="0 0 560 156"
-      className="w-full max-w-[490px] h-auto select-none drop-shadow-[0_6px_14px_rgba(8,20,38,0.65)]"
-      aria-label="+1 Speed Escape: Grand Line"
-    >
+    <svg viewBox="0 0 560 238" className="w-full max-w-[460px] h-auto select-none" role="img" aria-label="+1 Speed Escape: Grand Line">
       <defs>
-        <linearGradient id="glGold" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stopColor="#fef3c7" />
-          <stop offset="50%" stopColor="#f59e0b" />
-          <stop offset="100%" stopColor="#b45309" />
-        </linearGradient>
-        <linearGradient id="glCrimson" x1="0" y1="0" x2="1" y2="0">
-          <stop offset="0%" stopColor="#dc2626" />
-          <stop offset="50%" stopColor="#ef4444" />
-          <stop offset="100%" stopColor="#991b1b" />
+        <linearGradient id="glSun" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor="#fff3a8" />
+          <stop offset="48%" stopColor="#ffc233" />
+          <stop offset="52%" stopColor="#ffae1f" />
+          <stop offset="100%" stopColor="#f07b12" />
         </linearGradient>
       </defs>
 
-      {/* Subtle crossed-sabre & straw-hat crest */}
-      <g transform="translate(280, 30)">
-        <ellipse cx="0" cy="4" rx="52" ry="10" fill="#eab308" stroke="#451a03" strokeWidth="3" />
-        <path d="M -28 2 A 28 22 0 0 1 28 2 Z" fill="#facc15" stroke="#451a03" strokeWidth="3" />
-        <path d="M -28 -2 Q 0 6 28 -2 L 28 -9 Q 0 -2 -28 -9 Z" fill="#b91c1c" />
+      {/* straw hat crest */}
+      <g transform="translate(280, 40) rotate(-7)" stroke={INK} strokeWidth="4" strokeLinejoin="round">
+        <ellipse cx="0" cy="8" rx="66" ry="15" fill="#f4c542" />
+        <path d="M -37 6 C -36 -36 36 -36 37 6 Q 0 17 -37 6 Z" fill="#ffd95c" />
+        <path d="M -36.5 -6 Q 0 5 36.5 -6 L 37 6 Q 0 17 -37 6 Z" fill="#d62828" />
+        <path d="M -20 -24 Q 0 -30 20 -24 M -50 12 Q -20 18 -6 19" fill="none" stroke="#c99a1e" strokeWidth="2.5" />
       </g>
 
-      {/* +1 SPEED ESCAPE */}
-      <text
-        x="280"
-        y="96"
-        textAnchor="middle"
-        fill="url(#glGold)"
-        stroke="#271204"
-        strokeWidth="7"
-        paintOrder="stroke fill"
-        fontFamily="Impact, 'Arial Black', system-ui, sans-serif"
-        fontSize="54"
-        letterSpacing="2"
-      >
+      <Word y={98} size={40} fill="#fff6da" spacing={3}>
         +1 SPEED ESCAPE
-      </text>
+      </Word>
+      <Word y={178} size={84} fill="url(#glSun)">
+        GRAND LINE
+      </Word>
 
-      {/* Ribbon Banner for GRAND LINE */}
-      <g transform="translate(115, 110)">
-        <polygon points="0,4 330,4 316,38 14,38" fill="url(#glCrimson)" stroke="#fef3c7" strokeWidth="2.5" />
-        <text
-          x="165"
-          y="28"
-          textAnchor="middle"
-          fill="#fef9c3"
-          fontFamily="'Trebuchet MS', system-ui, sans-serif"
-          fontWeight="900"
-          fontSize="19"
-          letterSpacing="6"
-        >
-          GRAND LINE · 1,000 LEVELS
-        </text>
+      {/* ribbon */}
+      <g stroke={INK} strokeWidth="4" strokeLinejoin="round">
+        <path d="M 96 196 L 130 196 L 130 228 L 96 228 L 110 212 Z" fill="#9f1f24" />
+        <path d="M 464 196 L 430 196 L 430 228 L 464 228 L 450 212 Z" fill="#9f1f24" />
+        <rect x="122" y="192" width="316" height="36" rx="8" fill="#d62f33" />
       </g>
+      <text x="280" y="217" textAnchor="middle" fill="#fff6da" fontFamily={FONT} fontSize="20" letterSpacing="4">
+        1,000 LEVELS OF CHASE
+      </text>
     </svg>
   );
 }

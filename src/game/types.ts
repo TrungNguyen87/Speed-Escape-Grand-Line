@@ -129,6 +129,11 @@ export interface PlayerSave {
   totalBerriesEarned: number;
   cameraView: CameraView;
   quality: QualitySetting;
+  /** Taps hop one lane and letting go settles into a lane. */
+  laneAssist: boolean;
+  music: boolean;
+  /** Hazards already explained to this player. */
+  seenHints: string[];
 }
 
 /** Difficulty of a generated level as measured by the bot (see pcg/difficulty.ts). */
@@ -157,6 +162,7 @@ export interface RunResult {
   speedGained: number;
   poneglyphFound: boolean;
   hitsTaken: number;
+  styleMoves: number;
   reason?: string;
 }
 
@@ -197,4 +203,6 @@ export interface RunHudSnapshot {
   countdown: number; // seconds left before GO, 0 when running
   cameraView: CameraView;
   difficulty: DifficultyInfo;
+  /** First-time prompt for the hazard coming up. */
+  lesson: { title: string; keys: string; touch: string } | null;
 }
