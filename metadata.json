@@ -1,0 +1,6 @@
+{
+  "name": "+1 Speed Escape: Grand Line",
+  "description": "A 1,000-level 3D pirate speed-runner powered by Three.js, Cannon.js physics, and a 6-stage deterministic procedural generator across ten Grand Line sagas.",
+  "requestFramePermissions": [],
+  "majorCapabilities": []
+}
