@@ -1,26 +1,93 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   Anchor,
+  ArrowDown,
+  ArrowUp,
+  Bot,
+  Camera,
+  ChartLine,
   ChevronDown,
   ChevronUp,
   Compass,
   Flame,
   Map,
+  Music,
   Pause,
   Play,
   RotateCcw,
   Shield,
-  Sparkles,
   Star,
   Volume2,
   VolumeX,
+  Wind,
   Zap,
 } from 'lucide-react';
 import { HubModal, type HubTab } from './components/HubModal';
+import { ThreatBadge, formatOdds } from './components/ThreatBadge';
 import { TitleLockup } from './components/TitleLockup';
+import { ViewPicker } from './components/ViewPicker';
+import { CAMERA_VIEWS } from './game/camera';
 import { GrandLineEngine } from './game/engine';
 import { CREWMATE_DEFS, GEAR_DEFS, getDailySeedLevel, loadSave } from './game/sagas';
-import type { CameraMode, PlayerSave, RunHudSnapshot } from './game/types';
+import type { PlayerSave, QualitySetting, RunHudSnapshot } from './game/types';
+
+const iconButton = 'btn w-10 h-10 !rounded-xl';
+const chip = 'card !rounded-xl px-3 py-1 flex items-center gap-1.5 text-sm font-black tabular-nums';
+const touchButton = 'rounded-full border-[3px] border-ink text-white font-display shadow-[0_5px_0_#2b1d16] active:translate-y-1 active:shadow-[0_1px_0_#2b1d16] select-none touch-none flex flex-col items-center justify-center';
+
+const isTouch = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
+
+/** A gold coin, so berries read at a glance. */
+function Coin() {
+  return <span aria-hidden className="inline-block w-3.5 h-3.5 rounded-full border-2 border-ink bg-gold shadow-[inset_0_0_0_2px_#fff0b0]" />;
+}
+
+/** The runner's marker on the course bar. */
+function Hat() {
+  return (
+    <svg viewBox="0 0 24 18" className="w-6 h-[18px]" aria-hidden>
+      <ellipse cx="12" cy="12" rx="11" ry="4.5" fill="#ffd95c" stroke="#2b1d16" strokeWidth="2" />
+      <path d="M5.5 11C5.5 2 18.5 2 18.5 11Z" fill="#ffd95c" stroke="#2b1d16" strokeWidth="2" />
+      <path d="M5.8 8.5Q12 11 18.2 8.5L18.5 11Q12 14 5.5 11Z" fill="#d62828" />
+    </svg>
+  );
+}
+
+function CourseBar({ progress, pursuer }: { progress: number; pursuer: number }) {
+  return (
+    <div className="relative mt-2 mb-0.5 mx-1">
+      <div className="h-3 rounded-full border-2 border-ink bg-parchment-deep overflow-hidden">
+        <div className="h-full bg-gradient-to-b from-sky-300 to-sea" style={{ width: `${progress * 100}%` }} />
+        <div className="absolute inset-y-0 left-0 bg-berry/80 rounded-l-full" style={{ width: `${Math.max(0, pursuer) * 100}%` }} />
+      </div>
+      <div className="absolute -top-2.5 -translate-x-1/2" style={{ left: `${progress * 100}%` }}>
+        <Hat />
+      </div>
+      <Anchor className="absolute -right-2.5 -top-1 w-4 h-4 text-ink" aria-hidden />
+    </div>
+  );
+}
+
+function Toggle({ label, hint, on, onChange, icon }: { label: string; hint: string; on: boolean; onChange: (on: boolean) => void; icon: ReactNode }) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={on}
+      onClick={(e) => (onChange(!on), e.currentTarget.blur())}
+      className="flex items-center gap-2 rounded-xl border-[3px] border-ink bg-white/70 hover:bg-white px-2.5 py-1.5 text-left cursor-pointer"
+    >
+      {icon}
+      <span className="flex-1 min-w-0">
+        <span className="block font-display text-sm leading-tight">{label}</span>
+        <span className="block text-[10px] font-bold leading-tight opacity-65">{hint}</span>
+      </span>
+      <span className={`shrink-0 w-10 h-5 rounded-full border-2 border-ink p-0.5 ${on ? 'bg-leaf' : 'bg-stone-300'}`}>
+        <span className={`block w-3 h-3 rounded-full bg-white border border-ink transition-transform ${on ? 'translate-x-5' : ''}`} />
+      </span>
+    </button>
+  );
+}
 
 export default function App() {
   const mountRef = useRef<HTMLDivElement | null>(null);
@@ -30,17 +97,28 @@ export default function App() {
   const [snap, setSnap] = useState<RunHudSnapshot | null>(null);
   const [hubOpen, setHubOpen] = useState<HubTab | null>(null);
   const [dockOpen, setDockOpen] = useState(true);
-  const [camMode, setCamMode] = useState<CameraMode>('chase');
+  const [viewsOpen, setViewsOpen] = useState(false);
+  const [showGo, setShowGo] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const lastPhase = useRef('title');
 
   useEffect(() => {
     const el = mountRef.current;
     if (!el) return;
-    const engine = new GrandLineEngine(
-      el,
-      (s) => setSnap(s),
-      (sv) => setSave(sv)
-    );
+    let engine: GrandLineEngine;
+    try {
+      engine = new GrandLineEngine(
+        el,
+        (s) => setSnap(s),
+        (sv) => setSave(sv)
+      );
+    } catch (error) {
+      console.error(error);
+      setFailed(true);
+      return;
+    }
     engineRef.current = engine;
+    if (import.meta.env.DEV) (window as unknown as { grandLine?: GrandLineEngine }).grandLine = engine;
     return () => {
       engine.dispose();
       engineRef.current = null;
@@ -48,8 +126,14 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    if (engineRef.current) engineRef.current.menuOpen = hubOpen !== null;
+  }, [hubOpen]);
+
+  useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.code === 'KeyH') setDockOpen((v) => !v);
+      // after the game's own handler has ignored the key, close the hub
+      if (e.code === 'Escape') setHubOpen(null);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -57,270 +141,344 @@ export default function App() {
 
   const engine = engineRef.current;
   const phase = snap?.phase ?? 'title';
+  const view = snap?.cameraView ?? save.cameraView;
+  const viewName = CAMERA_VIEWS.find((v) => v.id === view)?.name ?? view;
   const daily = getDailySeedLevel();
   const activeGear = GEAR_DEFS[Math.max(0, Math.min(GEAR_DEFS.length - 1, save.gearTier - 1))];
+  const inRun = phase === 'playing' || phase === 'countdown' || phase === 'finishing';
+  const watching = snap?.mode === 'watch';
+  const result = snap?.lastResult;
 
-  const cycleCamera = () => {
-    const next: CameraMode = camMode === 'chase' ? 'wide' : camMode === 'wide' ? 'dynamic' : 'chase';
-    setCamMode(next);
-    engine?.setCameraMode(next);
-  };
+  // flash "GO!" as the countdown ends
+  useEffect(() => {
+    const from = lastPhase.current;
+    lastPhase.current = phase;
+    if (from !== 'countdown' || phase !== 'playing') return;
+    setShowGo(true);
+    const timer = window.setTimeout(() => setShowGo(false), 750);
+    return () => window.clearTimeout(timer);
+  }, [phase]);
+
+  if (failed) {
+    return (
+      <div className="w-screen h-screen grid place-items-center bg-deep p-6 text-center">
+        <div className="card p-6 max-w-sm">
+          <h1 className="text-2xl font-display">The ship can&rsquo;t leave port</h1>
+          <p className="mt-2 text-sm font-bold">This game needs WebGL 2. Turn on hardware acceleration or try another browser.</p>
+        </div>
+      </div>
+    );
+  }
+
+  const muteButton = (
+    <button type="button" onClick={(e) => (engine?.toggleMute(), e.currentTarget.blur())} className={iconButton} aria-label={save.muted ? 'Unmute' : 'Mute'}>
+      {save.muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
+    </button>
+  );
 
   return (
-    <div className="relative w-screen h-screen overflow-hidden bg-[#0b1526]">
-      {/* Isolated Full-Bleed WebGL Canvas Mount */}
+    <div className="relative w-screen h-screen overflow-hidden bg-deep">
+      {/* Full-bleed WebGL canvas mount */}
       <div ref={mountRef} className="absolute inset-0 w-full h-full" />
 
-      {/* -------- TITLE SCREEN (Unobstructed Live 3D East Blue Diorama) -------- */}
+      {/* -------- TITLE SCREEN -------- */}
       {phase === 'title' && !hubOpen && (
-        <div className="absolute inset-0 z-20 pointer-events-none flex flex-col justify-between p-5 sm:p-8">
-          {/* Calm Upper Left Lockup */}
-          <div className="flex items-start justify-between gap-4">
-            <div className="flex flex-col items-start max-w-[500px] pointer-events-auto">
-              <TitleLockup />
-              <div className="mt-4 flex flex-wrap items-center gap-2.5">
-                <button
-                  onClick={() => engine?.startLevel(save.selectedLevel)}
-                  className="flex items-center gap-2.5 px-7 py-3.5 rounded-xl bg-amber-500 hover:bg-amber-400 active:scale-[0.98] text-slate-950 font-black text-lg tracking-wide shadow-lg border-2 border-amber-200 cursor-pointer"
-                >
-                  <Play className="w-5 h-5 fill-slate-950" />
-                  SET SAIL · LV. {save.selectedLevel}
-                </button>
-                <button
-                  onClick={() => setHubOpen('sagas')}
-                  className="flex items-center gap-2 px-4 py-3.5 rounded-xl bg-[#0b1526]/90 hover:bg-[#162742] text-amber-100 font-bold text-sm border border-amber-400/50 cursor-pointer"
-                >
-                  <Map className="w-4 h-4 text-amber-400" />
+        <div className="absolute inset-0 z-20 pointer-events-none flex flex-col justify-between gap-3 p-4 sm:p-7 short:p-2.5 text-ink">
+          <div className="flex items-start justify-between gap-4 max-sm:flex-1 max-sm:items-stretch max-sm:min-h-0">
+            <div className="flex flex-col items-start w-full max-w-[470px] short:max-w-[330px] max-h-[calc(100vh-1rem)] max-sm:max-h-full overflow-y-auto pointer-events-auto max-sm:pointer-events-none max-sm:[&>*]:pointer-events-auto pb-1">
+              <div className="w-full short:w-[230px] shrink-0">
+                <TitleLockup />
+              </div>
+              <button type="button" onClick={() => engine?.startLevel(save.selectedLevel)} className="btn btn-gold shrink-0 max-sm:mt-auto max-sm:self-center mt-3 sm:mt-4 short:mt-2 px-8 py-3 short:py-1.5 text-2xl short:text-lg !rounded-2xl">
+                <Play className="w-6 h-6 fill-ink" />
+                SET SAIL · LV. {save.selectedLevel}
+              </button>
+              {snap && (
+                <div className="mt-3 short:hidden max-sm:hidden">
+                  <ThreatBadge difficulty={snap.difficulty} />
+                </div>
+              )}
+              <div className="mt-3 short:mt-2.5 grid grid-cols-3 gap-2 w-full max-w-[420px] short:max-w-[290px] max-sm:self-center shrink-0">
+                <button type="button" onClick={() => setHubOpen('sagas')} className="btn flex-col !gap-0.5 py-2 short:py-0.5 text-[13px] short:text-[11px]">
+                  <Map className="w-5 h-5 text-sea" />
                   1,000 Levels
                 </button>
-              </div>
-              <div className="mt-2.5 flex flex-wrap gap-2">
-                <button
-                  onClick={() => setHubOpen('upgrades')}
-                  className="flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#0b1526]/85 hover:bg-[#162742] text-amber-200 text-xs font-bold border border-slate-600/80 cursor-pointer"
-                >
-                  <Anchor className="w-3.5 h-3.5 text-amber-400" />
+                <button type="button" onClick={() => setHubOpen('upgrades')} className="btn flex-col !gap-0.5 py-2 short:py-0.5 text-[13px] short:text-[11px]">
+                  <Anchor className="w-5 h-5 text-wood" />
                   Hub &amp; Crew
                 </button>
-                <button
-                  onClick={() => engine?.startEndless()}
-                  className="flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#0b1526]/85 hover:bg-[#162742] text-sky-200 text-xs font-bold border border-slate-600/80 cursor-pointer"
-                >
-                  <Compass className="w-3.5 h-3.5 text-sky-400" />
+                <button type="button" onClick={() => engine?.startEndless()} className="btn flex-col !gap-0.5 py-2 short:py-0.5 text-[13px] short:text-[11px]">
+                  <Compass className="w-5 h-5 text-leaf" />
                   Endless
                 </button>
-                <button
-                  onClick={() => engine?.startDaily()}
-                  className="flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#0b1526]/85 hover:bg-[#162742] text-rose-200 text-xs font-bold border border-slate-600/80 cursor-pointer"
-                >
-                  <Flame className="w-3.5 h-3.5 text-rose-400" />
+                <button type="button" onClick={() => engine?.startDaily()} className="btn flex-col !gap-0.5 py-2 short:py-0.5 text-[13px] short:text-[11px]">
+                  <Flame className="w-5 h-5 text-berry" />
                   Daily Lv.{daily.levelId}
                 </button>
+                <button type="button" onClick={() => engine?.startWatch()} className="btn flex-col !gap-0.5 py-2 short:py-0.5 text-[13px] short:text-[11px]" title="Watch the verification bot clear this level">
+                  <Bot className="w-5 h-5 text-sea" />
+                  Watch Bot
+                </button>
+                <button type="button" onClick={() => setHubOpen('difficulty')} className="btn flex-col !gap-0.5 py-2 short:py-0.5 text-[13px] short:text-[11px]">
+                  <ChartLine className="w-5 h-5 text-wood" />
+                  Difficulty
+                </button>
               </div>
+              <button type="button" onClick={() => setViewsOpen((v) => !v)} className="btn mt-2.5 px-3 py-1 text-[13px] short:hidden max-sm:self-center" aria-expanded={viewsOpen}>
+                <Camera className="w-4 h-4" />
+                Camera: {viewName}
+              </button>
+              {viewsOpen && (
+                <div className="card mt-2 p-2.5 w-full">
+                  <ViewPicker
+                    view={view}
+                    onPick={(v) => {
+                      engine?.setCameraView(v);
+                      setViewsOpen(false);
+                    }}
+                  />
+                </div>
+              )}
             </div>
 
-            {/* Minimal Top-Right Bounty & Audio */}
-            <div className="flex items-center gap-2 pointer-events-auto">
-              <div className="px-3 py-1.5 rounded-lg bg-[#0b1526]/88 border border-amber-400/35 text-xs font-bold text-amber-200 tabular-nums">
-                {save.berries.toLocaleString()} B · {save.bounty.toLocaleString()} Bounty
+            <div className="absolute top-4 right-4 sm:static flex items-center gap-2 pointer-events-auto">
+              <div className={`${chip} hidden sm:flex`}>
+                <Coin /> {save.berries.toLocaleString()}
               </div>
-              <button
-                onClick={() => engine?.toggleMute()}
-                className="p-2 rounded-lg bg-[#0b1526]/88 hover:bg-[#162742] border border-slate-600/70 text-amber-100 cursor-pointer"
-                aria-label="Toggle Mute"
-              >
-                {save.muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
-              </button>
+              <div className={`${chip} hidden md:flex`}>Bounty {save.bounty.toLocaleString()}</div>
+              {muteButton}
             </div>
           </div>
 
-          {/* Flat Control Hint Line */}
-          <div className="flex items-center justify-center">
-            <div className="px-4 py-1.5 rounded-lg bg-[#0b1526]/80 border border-amber-400/25 text-xs font-semibold text-amber-100/95 tracking-wide">
-              A/D or Drag Steer · Space Jump &amp; Sky-Walk · Shift Burst · Esc Pause · H Dock
-            </div>
+          <div className="flex items-center justify-center short:hidden max-sm:hidden">
+            {isTouch ? (
+              <div className="card !rounded-xl px-4 py-1.5 text-[11px] font-black text-center">Flick to change lane · tap or swipe up to jump · swipe down to slide</div>
+            ) : (
+              <div className="card !rounded-xl px-4 py-1.5 text-[11px] font-black text-center leading-6">
+                <span className="key">A</span> <span className="key">D</span> lane (hold to steer) · <span className="key">Space</span> jump, twice to sky-walk · <span className="key">S</span> slide or dive · <span className="key">Shift</span> burst ·{' '}
+                <span className="key">C</span> camera · <span className="key">Q</span> look back · <span className="key">Esc</span> pause
+              </div>
+            )}
           </div>
         </div>
       )}
 
-      {/* -------- PLAYING HUD (Low Occlusion, Zero backdrop-filter) -------- */}
-      {phase === 'playing' && snap && (
-        <div className="absolute inset-0 z-20 pointer-events-none flex flex-col justify-between p-3 sm:p-4">
-          {/* Top Perimeter Row */}
-          <div className="flex items-start justify-between gap-3">
-            {/* Top-Left Course Progress */}
-            <div className="rounded-xl bg-[#0b1526]/88 border border-amber-400/35 px-3.5 py-2 min-w-[210px] max-w-[300px]">
-              <div className="flex items-center justify-between gap-2 text-[11px] font-bold uppercase tracking-wider text-amber-300">
-                <span>
-                  {snap.mode === 'endless' ? 'Endless' : snap.mode === 'daily' ? 'Daily' : `Lv. ${snap.levelId}`} · {snap.actName}
-                </span>
-                {snap.isBoss && <span className="text-rose-400">BOSS</span>}
+      {/* danger vignette when post-processing is off */}
+      {inRun && engine?.lowQuality && snap && snap.pursuerGap < 30 && !watching && (
+        <div
+          className="absolute inset-0 z-10 pointer-events-none"
+          style={{ boxShadow: `inset 0 0 130px 24px rgba(190, 18, 30, ${Math.min(0.8, (30 - snap.pursuerGap) / 26)})` }}
+        />
+      )}
+
+      {/* -------- RUN HUD -------- */}
+      {inRun && snap && (
+        <div className="absolute inset-0 z-20 pointer-events-none flex flex-col justify-between p-2.5 sm:p-4 text-ink">
+          <div className="flex items-start justify-between gap-2">
+            <div className="flex flex-col items-start gap-2">
+              <div className="card px-3 py-1.5 w-[210px] sm:w-[280px]">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-display text-[13px] sm:text-[15px] truncate">
+                    {snap.mode === 'endless' ? `Endless · Lv. ${snap.levelId}` : snap.mode === 'daily' ? 'Daily' : `Lv. ${snap.levelId}`} · {snap.actName}
+                  </span>
+                  {snap.isBoss && <span className="shrink-0 rounded-md border-2 border-ink bg-berry px-1 text-[10px] font-black text-white">BOSS</span>}
+                </div>
+                {snap.totalMeters > 0 && <CourseBar progress={snap.progress} pursuer={snap.pursuerProgress} />}
+                <div className="mt-1 flex items-center justify-between gap-2 text-[11px] font-black tabular-nums">
+                  <span>
+                    {snap.distanceMeters.toLocaleString()}
+                    {snap.totalMeters ? ` / ${snap.totalMeters.toLocaleString()}` : ''} m
+                  </span>
+                  <span className={`truncate ${snap.pursuerGap < 30 ? 'text-berry animate-pulse' : 'opacity-70'}`}>
+                    {snap.pursuerName.split(' ')[0]} {snap.pursuerGap} m
+                  </span>
+                </div>
               </div>
-              <div className="mt-1.5 h-2 rounded-full bg-slate-800 overflow-hidden">
-                <div
-                  className="h-full bg-amber-400 transition-[width] duration-75"
-                  style={{ width: `${Math.round(snap.progress * 100)}%` }}
-                />
-              </div>
-              <div className="mt-1 flex items-center justify-between text-[11px] font-bold text-slate-200 tabular-nums">
-                <span>
-                  {snap.distanceMeters.toLocaleString()}m{snap.mode !== 'endless' ? ` / ${snap.totalMeters.toLocaleString()}m` : ''}
-                </span>
-                <span className="text-rose-300">
-                  {snap.pursuerName}: {snap.pursuerGap}m
-                </span>
-              </div>
+              <ThreatBadge difficulty={snap.difficulty} />
             </div>
 
-            {/* Center Event Banner */}
             {snap.bannerText && (
-              <div className="hidden md:block px-5 py-2 rounded-xl bg-amber-500 text-slate-950 font-black text-sm tracking-wide shadow-lg border border-amber-200">
+              <div key={snap.bannerText} className="hidden lg:block animate-pop btn btn-gold px-5 py-1.5 text-base">
                 {snap.bannerText}
               </div>
             )}
 
-            {/* Top-Right Stats & Quick Buttons */}
-            <div className="flex items-center gap-2 pointer-events-auto">
-              <div className="rounded-xl bg-[#0b1526]/88 border border-amber-400/35 px-3 py-1.5 flex items-center gap-3 text-xs font-black tabular-nums">
-                <span className="flex items-center gap-1 text-sky-300">
-                  <Zap className="w-3.5 h-3.5" /> {snap.speedStat.toLocaleString()}
-                </span>
-                <span className="text-amber-300">{snap.berriesRun.toLocaleString()} B</span>
-                {snap.maxShields > 0 && (
-                  <span className="flex items-center gap-1 text-cyan-300">
-                    <Shield className="w-3.5 h-3.5" /> {snap.shields}
+            <div className="flex flex-wrap items-center justify-end gap-2 pointer-events-auto">
+              {!watching && (
+                <div className={chip}>
+                  <Coin /> {snap.berriesRun.toLocaleString()}
+                  <span className="hidden sm:flex items-center gap-1 ml-2 text-sea">
+                    <Zap className="w-3.5 h-3.5" /> {snap.speedStat.toLocaleString()}
                   </span>
-                )}
-              </div>
-              <button
-                onClick={() => engine?.toggleMute()}
-                className="p-2 rounded-xl bg-[#0b1526]/88 hover:bg-[#162742] border border-slate-600/80 text-amber-100 cursor-pointer"
-                aria-label="Mute"
-              >
-                {save.muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
+                  {snap.maxShields > 0 && (
+                    <span className="flex items-center gap-1 ml-2 text-sea">
+                      <Shield className="w-3.5 h-3.5 fill-sky-200" /> {snap.shields}
+                    </span>
+                  )}
+                </div>
+              )}
+              <button type="button" onClick={(e) => (engine?.cycleCameraView(1), e.currentTarget.blur())} className={iconButton} aria-label={`Camera: ${viewName}. Change view`} title={`Camera: ${viewName}`}>
+                <Camera className="w-4 h-4" />
               </button>
-              <button
-                onClick={() => engine?.pause()}
-                className="p-2 rounded-xl bg-[#0b1526]/88 hover:bg-[#162742] border border-slate-600/80 text-amber-100 cursor-pointer"
-                aria-label="Pause"
-              >
+              {muteButton}
+              <button type="button" onClick={() => engine?.pause()} className={iconButton} aria-label="Pause">
                 <Pause className="w-4 h-4" />
               </button>
             </div>
           </div>
 
-          {/* Mobile Quick Action Buttons (Jump / Dash) */}
-          <div className="flex sm:hidden justify-between items-end pb-14 px-1 pointer-events-auto">
-            <button
-              onClick={() => engine?.mobileDash()}
-              className="w-16 h-16 rounded-full bg-amber-500/85 border-2 border-amber-200 text-slate-950 font-black text-xs shadow-lg"
-            >
-              BURST
-            </button>
-            <button
-              onClick={() => engine?.mobileJump()}
-              className="w-20 h-20 rounded-full bg-sky-500/85 border-2 border-sky-100 text-slate-950 font-black text-sm shadow-lg"
-            >
-              JUMP
-            </button>
+          {/* countdown */}
+          <div className="absolute inset-x-0 top-[24%] short:top-[31%] flex flex-col items-center gap-2 px-3">
+            {phase === 'countdown' && <div className="shout text-6xl tracking-[0.14em]">READY</div>}
+            {showGo && <div className="shout animate-pop text-7xl text-center">SET SAIL!</div>}
+            {snap.bannerText && (
+              <div key={snap.bannerText} className="lg:hidden animate-pop btn btn-gold px-4 py-1 text-sm text-center">
+                {snap.bannerText}
+              </div>
+            )}
           </div>
 
-          {/* Collapsible Bottom Control Dock */}
-          <div className="flex flex-col items-center pointer-events-auto">
-            <button
-              onClick={() => setDockOpen((v) => !v)}
-              className="flex items-center gap-1 px-3 py-0.5 rounded-t-lg bg-[#0b1526]/90 border border-b-0 border-amber-400/30 text-[10px] font-bold uppercase tracking-wider text-amber-200 cursor-pointer"
-            >
-              {dockOpen ? <ChevronDown className="w-3 h-3" /> : <ChevronUp className="w-3 h-3" />}
-              {dockOpen ? 'Hide Dock' : 'Show Dock'}
-            </button>
+          {/* combo */}
+          {snap.combo >= 3 && !watching && (
+            <div className="absolute right-3 sm:right-8 top-[34%] text-center" aria-live="off">
+              <div key={snap.combo} className="shout animate-bump text-4xl sm:text-5xl">
+                ×{snap.combo}
+              </div>
+              <div className="shout-sm text-base">COMBO</div>
+            </div>
+          )}
 
-            {dockOpen && (
-              <div className="flex flex-wrap items-center justify-center gap-3 px-4 py-2 rounded-xl bg-[#0b1526]/92 border border-amber-400/35 text-xs font-bold tabular-nums max-w-[94vw]">
-                <span className="px-2 py-0.5 rounded bg-slate-800 text-amber-300 border border-amber-400/30">
-                  {activeGear.badge} · {snap.worldVelocity} km/h
+          {/* first-time prompt */}
+          {snap.lesson && !watching && (
+            <div className="absolute inset-x-0 bottom-[34%] sm:bottom-[26%] flex justify-center px-3" role="status">
+              <div key={snap.lesson.title} className="card animate-pop px-5 py-2 text-center max-w-[92vw]">
+                <div className="font-display text-xl sm:text-2xl text-berry">{snap.lesson.title}</div>
+                <div className="text-xs sm:text-sm font-black">{isTouch ? snap.lesson.touch : snap.lesson.keys}</div>
+              </div>
+            </div>
+          )}
+
+          <div className="flex flex-col gap-2">
+            {watching ? (
+              <div className="self-center flex flex-wrap justify-center items-center gap-2 pointer-events-auto">
+                <span className={chip}>
+                  <Bot className="w-4 h-4" /> Verification bot at the helm
                 </span>
-
-                <span className="flex items-center gap-1 text-sky-300">
-                  <Sparkles className="w-3.5 h-3.5" /> Jumps {snap.jumpsLeft}/{snap.maxJumps}
-                </span>
-
-                <div className="flex items-center gap-1.5">
-                  <span className="text-slate-400 text-[11px]">Burst</span>
-                  <div className="w-16 h-2 rounded-full bg-slate-800 overflow-hidden">
-                    <div
-                      className="h-full bg-amber-400"
-                      style={{ width: `${Math.round(snap.dashReady * 100)}%` }}
-                    />
-                  </div>
+                <button type="button" onClick={() => engine?.startLevel(snap.levelId)} className="btn btn-gold px-3 py-1 text-sm">
+                  Take the helm
+                </button>
+                <button type="button" onClick={() => engine?.returnToTitle()} className="btn px-3 py-1 text-sm">
+                  Exit
+                </button>
+              </div>
+            ) : (
+              <div className={`${isTouch ? 'flex' : 'flex sm:hidden'} justify-between items-end px-1 short:-mb-12 pointer-events-none [&_button]:pointer-events-auto`}>
+                <div className="flex gap-3">
+                  <button type="button" onPointerDown={() => engine?.mobileSlide()} className={`${touchButton} w-[68px] h-[68px] bg-leaf text-[11px]`}>
+                    <ArrowDown className="w-5 h-5" /> SLIDE
+                  </button>
+                  <button type="button" onPointerDown={() => engine?.mobileDash()} className={`${touchButton} w-[68px] h-[68px] text-[11px] ${snap.dashReady >= 1 ? 'bg-amber-500' : 'bg-stone-500'}`}>
+                    <Wind className="w-5 h-5" /> BURST
+                  </button>
                 </div>
-
-                {snap.activeFruit && (
-                  <span className="px-2 py-0.5 rounded bg-purple-600 text-white">
-                    {snap.activeFruit} {snap.fruitTimeLeft.toFixed(1)}s
-                  </span>
-                )}
-
-                {snap.combo > 1 && <span className="text-amber-300">{snap.combo}× Combo</span>}
-
-                <div className="hidden md:flex items-center gap-1">
-                  {save.equippedCrew.map((id) => {
-                    const def = CREWMATE_DEFS.find((c) => c.id === id);
-                    if (!def) return null;
-                    return (
-                      <span
-                        key={id}
-                        title={def.name}
-                        className="w-3.5 h-3.5 rounded-full border border-white/60 inline-block"
-                        style={{ backgroundColor: def.color }}
-                      />
-                    );
-                  })}
-                </div>
-
-                <button
-                  onClick={cycleCamera}
-                  className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-100 border border-slate-600 cursor-pointer capitalize"
-                >
-                  Cam: {camMode}
+                <button type="button" onPointerDown={() => engine?.mobileJump()} className={`${touchButton} w-[84px] h-[84px] bg-sea text-base`}>
+                  <ArrowUp className="w-6 h-6" /> JUMP
                 </button>
               </div>
             )}
+
+            {/* collapsible bottom dock */}
+            <div className="flex flex-col items-center [&>*]:pointer-events-auto">
+              <button
+                type="button"
+                onClick={(e) => (setDockOpen((v) => !v), e.currentTarget.blur())}
+                className="flex items-center gap-1 px-3 rounded-t-lg border-[3px] border-b-0 border-ink bg-parchment-deep text-[10px] font-black uppercase tracking-wider cursor-pointer"
+                aria-expanded={dockOpen}
+              >
+                {dockOpen ? <ChevronDown className="w-3 h-3" /> : <ChevronUp className="w-3 h-3" />}
+                {dockOpen ? 'Hide' : 'Gauges'}
+              </button>
+              {dockOpen && (
+                <div className="card flex flex-wrap items-center justify-center gap-x-4 gap-y-1 px-4 py-1.5 text-xs font-black tabular-nums max-w-[96vw]">
+                  <span className="rounded-lg border-2 border-ink bg-gold px-2 py-0.5 font-display text-sm">
+                    {activeGear.badge} · {snap.worldVelocity} km/h
+                  </span>
+                  <span className="flex items-center gap-1.5" aria-label={`${snap.jumpsLeft} of ${snap.maxJumps} jumps ready`}>
+                    JUMP
+                    {Array.from({ length: snap.maxJumps }, (_, i) => (
+                      <span key={i} className={`w-3 h-3 rounded-full border-2 border-ink ${i < snap.jumpsLeft ? 'bg-sky-400' : 'bg-white'}`} />
+                    ))}
+                  </span>
+                  <span className="flex items-center gap-1.5">
+                    BURST
+                    <span className="w-24 h-3 rounded-full border-2 border-ink bg-white overflow-hidden">
+                      <span className={`block h-full ${snap.dashReady >= 1 ? 'bg-gradient-to-b from-yellow-300 to-orange-400' : 'bg-stone-400'}`} style={{ width: `${Math.round(snap.dashReady * 100)}%` }} />
+                    </span>
+                    {!isTouch && <span className="key text-[10px]">Shift</span>}
+                  </span>
+                  {snap.activeFruit && (
+                    <span className="rounded-lg border-2 border-ink bg-purple-600 text-white px-2 py-0.5">
+                      {snap.activeFruit} {snap.fruitTimeLeft.toFixed(1)}s
+                    </span>
+                  )}
+                  <span className="hidden md:flex items-center gap-1">
+                    {save.equippedCrew.map((id) => {
+                      const def = CREWMATE_DEFS.find((c) => c.id === id);
+                      if (!def) return null;
+                      return <span key={id} title={def.name} className="w-4 h-4 rounded-full border-2 border-ink inline-block" style={{ backgroundColor: def.color }} />;
+                    })}
+                  </span>
+                  <span className="hidden lg:inline opacity-60">{viewName} view</span>
+                </div>
+              )}
+            </div>
           </div>
         </div>
       )}
 
       {/* -------- PAUSE MODAL -------- */}
       {phase === 'paused' && !hubOpen && (
-        <div className="fixed inset-0 z-30 flex items-center justify-center bg-[#060f1e]/75 p-4">
-          <div className="w-full max-w-sm rounded-2xl border border-amber-400/40 bg-[#0e1b30] p-6 text-center shadow-2xl space-y-4">
-            <h2 className="text-2xl font-black tracking-wide text-amber-300">PAUSED</h2>
-            <p className="text-xs text-slate-400">
-              {snap?.sagaName} · Level {snap?.levelId}
-            </p>
+        <div className="fixed inset-0 z-30 flex items-center justify-center bg-deep/60 p-3 text-ink">
+          <div className="card w-full max-w-lg short:max-w-2xl max-h-[94vh] overflow-y-auto p-4 sm:p-5 short:p-3 text-center space-y-3.5 short:space-y-2">
+            <div>
+              <h2 className="text-4xl short:text-2xl font-display tracking-wide">PAUSED</h2>
+              <p className="text-xs font-black opacity-60">
+                {snap?.sagaName} · Level {snap?.levelId}
+              </p>
+            </div>
+            <ViewPicker view={view} onPick={(v) => engine?.setCameraView(v)} />
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              <Toggle label="Lane assist" hint="Tap hops a lane" on={save.laneAssist} onChange={(on) => engine?.setLaneAssist(on)} icon={<Compass className="w-4 h-4 shrink-0" />} />
+              <Toggle label="Music" hint="Sea shanty synth" on={save.music} onChange={(on) => engine?.setMusic(on)} icon={<Music className="w-4 h-4 shrink-0" />} />
+              <Toggle label="Sound" hint="M mutes all" on={!save.muted} onChange={() => engine?.toggleMute()} icon={<Volume2 className="w-4 h-4 shrink-0" />} />
+            </div>
+            <div className="flex items-center justify-center gap-2 text-xs font-black">
+              Graphics
+              {(['auto', 'high', 'low'] as QualitySetting[]).map((q) => (
+                <button
+                  key={q}
+                  type="button"
+                  aria-pressed={save.quality === q}
+                  onClick={() => engine?.setQuality(q)}
+                  className={`rounded-lg border-2 border-ink px-3 py-0.5 capitalize cursor-pointer ${save.quality === q ? 'bg-gold shadow-[0_2px_0_#2b1d16]' : 'bg-white/70'}`}
+                >
+                  {q}
+                </button>
+              ))}
+            </div>
             <div className="flex flex-col gap-2.5">
-              <button
-                onClick={() => engine?.resume()}
-                className="w-full py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black cursor-pointer"
-              >
-                Resume Run
+              <button type="button" onClick={() => engine?.resume()} className="btn btn-gold w-full py-2 text-xl">
+                <Play className="w-5 h-5 fill-ink" /> Resume Run
               </button>
-              <button
-                onClick={() => engine?.restartLevel(false)}
-                className="w-full py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-amber-100 font-bold cursor-pointer"
-              >
-                Restart Level
-              </button>
-              <button
-                onClick={() => setHubOpen('upgrades')}
-                className="w-full py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-sky-200 font-bold cursor-pointer"
-              >
-                Open Grand Line Hub
-              </button>
-              <button
-                onClick={() => engine?.returnToTitle()}
-                className="w-full py-2 rounded-xl text-slate-400 hover:text-amber-100 text-sm font-semibold cursor-pointer"
-              >
+              <div className="grid grid-cols-2 gap-2.5">
+                <button type="button" onClick={() => engine?.restartLevel(false)} className="btn py-1.5">
+                  <RotateCcw className="w-4 h-4" /> Restart Level
+                </button>
+                <button type="button" onClick={() => setHubOpen('upgrades')} className="btn btn-sea py-1.5">
+                  <Anchor className="w-4 h-4" /> Grand Line Hub
+                </button>
+              </div>
+              <button type="button" onClick={() => engine?.returnToTitle()} className="text-sm font-black underline underline-offset-4 opacity-60 hover:opacity-100 cursor-pointer">
                 Return to Title
               </button>
             </div>
@@ -329,106 +487,87 @@ export default function App() {
       )}
 
       {/* -------- VICTORY / GAME OVER MODAL -------- */}
-      {(phase === 'victory' || phase === 'gameover') && snap?.lastResult && !hubOpen && (
-        <div className="fixed inset-0 z-30 flex items-center justify-center bg-[#060f1e]/80 p-4">
-          <div className="w-full max-w-md rounded-2xl border border-amber-400/50 bg-[#0e1b30] p-6 text-center shadow-2xl space-y-4">
-            <div className="text-xs font-bold uppercase tracking-widest text-sky-300">
-              {snap.lastResult.sagaName} · Level {snap.lastResult.levelId}
-            </div>
-            <h2
-              className={`text-3xl font-black tracking-wide ${
-                snap.lastResult.victory ? 'text-amber-300' : 'text-rose-400'
-              }`}
-            >
-              {snap.lastResult.victory ? 'ESCAPED TO SHIP!' : 'KNOCKED OUT!'}
+      {(phase === 'victory' || phase === 'gameover') && snap && result && !hubOpen && (
+        <div className="fixed inset-0 z-30 flex items-center justify-center bg-deep/45 p-3 text-ink">
+          <div className="relative w-full max-w-md short:max-w-2xl max-h-[96vh] flex flex-col items-center">
+            <h2 className={`shout animate-pop relative z-10 -mb-4 text-5xl sm:text-6xl short:!text-4xl text-center ${result.victory ? '' : '!text-[#ff6b5e]'}`}>
+              {watching ? (result.victory ? 'BOT CLEARED IT' : 'BOT WENT DOWN') : result.victory ? 'ESCAPED!' : 'KNOCKED OUT!'}
             </h2>
-
-            {!snap.lastResult.victory && snap.lastResult.reason && (
-              <p className="text-sm text-rose-200/90">{snap.lastResult.reason}</p>
-            )}
-
-            {snap.lastResult.victory && (
-              <div className="flex items-center justify-center gap-2">
-                {[1, 2, 3].map((st) => (
-                  <Star
-                    key={st}
-                    className={`w-8 h-8 ${
-                      st <= snap.lastResult!.starsEarned ? 'fill-amber-400 text-amber-400' : 'text-slate-700'
-                    }`}
-                  />
-                ))}
+            <div className="card w-full overflow-y-auto px-4 pt-7 pb-4 sm:px-5 short:pt-5 short:pb-2.5 text-center space-y-3 short:space-y-1.5">
+              <div className="text-xs font-black uppercase tracking-widest text-sea">
+                {result.sagaName} · Level {result.levelId}
               </div>
-            )}
-
-            <div className="grid grid-cols-2 gap-2.5 text-left bg-[#091323] rounded-xl border border-slate-700/80 p-3.5 text-xs font-bold tabular-nums">
-              <div>
-                <div className="text-slate-400">Distance</div>
-                <div className="text-base text-slate-100">{snap.lastResult.distanceMeters.toLocaleString()}m</div>
-              </div>
-              <div>
-                <div className="text-slate-400">Time</div>
-                <div className="text-base text-slate-100">
-                  {snap.lastResult.timeSeconds.toFixed(1)}s
-                  {snap.lastResult.parTime > 0 && (
-                    <span className="text-[10px] text-slate-400"> (par {snap.lastResult.parTime}s)</span>
-                  )}
+              {!result.victory && result.reason && <p className="text-sm font-black text-berry">{result.reason}</p>}
+              {result.victory && !watching && (
+                <div className="flex items-end justify-center gap-2" role="img" aria-label={`${result.starsEarned} of 3 stars`}>
+                  {[1, 2, 3].map((st) => (
+                    <span key={st} className={st <= result.starsEarned ? 'animate-pop' : ''} style={{ animationDelay: `${st * 0.22}s` }}>
+                      <Star className={`${st === 2 ? 'w-16 h-16 short:w-10 short:h-10' : 'w-12 h-12 short:w-8 short:h-8'} stroke-ink ${st <= result.starsEarned ? 'fill-gold' : 'fill-parchment-deep'}`} strokeWidth={1.5} />
+                    </span>
+                  ))}
                 </div>
-              </div>
-              <div>
-                <div className="text-slate-400">Berries</div>
-                <div className="text-base text-amber-300">+{snap.lastResult.berriesEarned.toLocaleString()} B</div>
-              </div>
-              <div>
-                <div className="text-slate-400">Speed Gained</div>
-                <div className="text-base text-sky-300">+{snap.lastResult.speedGained.toLocaleString()} SPD</div>
-              </div>
-            </div>
-
-            {snap.lastResult.poneglyphFound && (
-              <div className="px-3 py-1.5 rounded-lg bg-rose-900/60 border border-rose-400/50 text-xs font-bold text-rose-200">
-                Road Poneglyph Shard Acquired!
-              </div>
-            )}
-
-            <div className="flex flex-col gap-2.5">
-              {snap.lastResult.victory ? (
-                <button
-                  onClick={() => engine?.startNextLevel()}
-                  className="w-full py-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-base cursor-pointer"
-                >
-                  Next Level · Lv. {Math.min(1000, snap.lastResult.levelId + 1)}
-                </button>
-              ) : (
-                <>
-                  {snap.hasCheckpoint && (
-                    <button
-                      onClick={() => engine?.restartLevel(true)}
-                      className="w-full py-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-base cursor-pointer"
-                    >
-                      Respawn at Checkpoint
-                    </button>
-                  )}
-                  <button
-                    onClick={() => engine?.restartLevel(false)}
-                    className="w-full py-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-base cursor-pointer flex items-center justify-center gap-2"
-                  >
-                    <RotateCcw className="w-4 h-4" /> Try Again
-                  </button>
-                </>
               )}
-              <div className="grid grid-cols-2 gap-2">
-                <button
-                  onClick={() => setHubOpen('upgrades')}
-                  className="py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-sky-200 font-bold text-sm cursor-pointer"
-                >
-                  Upgrades &amp; Crew
-                </button>
-                <button
-                  onClick={() => engine?.returnToTitle()}
-                  className="py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-sm cursor-pointer"
-                >
-                  Title Screen
-                </button>
+
+              <div className="grid grid-cols-3 short:grid-cols-6 gap-2 short:gap-1 tabular-nums">
+                {[
+                  { label: 'Distance', value: `${result.distanceMeters.toLocaleString()} m`, show: true },
+                  { label: result.parTime > 0 ? `Time · par ${result.parTime}s` : 'Time', value: `${result.timeSeconds.toFixed(1)}s`, show: true },
+                  { label: 'Stylish moves', value: `${result.styleMoves}`, show: !watching },
+                  { label: 'Berries', value: `+${result.berriesEarned.toLocaleString()}`, show: !watching },
+                  { label: 'Speed', value: `+${result.speedGained.toLocaleString()}`, show: !watching },
+                  { label: 'Hits taken', value: `${result.hitsTaken}`, show: !watching },
+                ]
+                  .filter((tile) => tile.show)
+                  .map((tile) => (
+                    <div key={tile.label} className="rounded-xl border-2 border-ink bg-white/70 px-1 py-1.5">
+                      <div className="text-[10px] font-black uppercase opacity-60 leading-tight">{tile.label}</div>
+                      <div className="font-display text-lg leading-tight">{tile.value}</div>
+                    </div>
+                  ))}
+              </div>
+
+              <div className="flex flex-wrap items-center justify-center gap-2 short:hidden">
+                <ThreatBadge difficulty={snap.difficulty} />
+                <span className="text-[11px] font-black opacity-60">First-try clear: {formatOdds(snap.difficulty.clearOdds)}</span>
+              </div>
+
+              {result.poneglyphFound && <div className="rounded-lg border-2 border-ink bg-rose-200 px-3 py-1 text-xs font-black">Road Poneglyph shard acquired!</div>}
+
+              <div className="flex flex-col gap-2.5 short:gap-2 pt-0.5 short:[&_.btn]:py-1 short:[&_.btn]:text-sm">
+                {watching ? (
+                  <button type="button" onClick={() => engine?.startLevel(result.levelId)} className="btn btn-gold w-full py-2 text-xl">
+                    Your turn · Lv. {result.levelId}
+                  </button>
+                ) : result.victory ? (
+                  <button type="button" onClick={() => (snap.mode === 'story' ? engine?.startNextLevel() : engine?.restartLevel(false))} className="btn btn-gold w-full py-2 text-xl">
+                    <Play className="w-5 h-5 fill-ink" />
+                    {snap.mode === 'story' ? `Next Level · Lv. ${Math.min(1000, result.levelId + 1)}` : 'Sail Again'}
+                  </button>
+                ) : (
+                  <>
+                    {snap.hasCheckpoint && (
+                      <button type="button" onClick={() => engine?.restartLevel(true)} className="btn btn-leaf w-full py-2 text-lg">
+                        Respawn at Checkpoint
+                      </button>
+                    )}
+                    <button type="button" onClick={() => engine?.restartLevel(false)} className="btn btn-gold w-full py-2 text-xl">
+                      <RotateCcw className="w-5 h-5" /> Try Again
+                    </button>
+                    {snap.mode === 'story' && (
+                      <button type="button" onClick={() => engine?.startWatch(result.levelId)} className="btn w-full py-1 text-sm">
+                        <Bot className="w-4 h-4" /> Show me how
+                      </button>
+                    )}
+                  </>
+                )}
+                <div className="grid grid-cols-2 gap-2.5">
+                  <button type="button" onClick={() => setHubOpen('upgrades')} className="btn btn-sea py-1.5 text-sm">
+                    Upgrades &amp; Crew
+                  </button>
+                  <button type="button" onClick={() => engine?.returnToTitle()} className="btn py-1.5 text-sm">
+                    Title Screen
+                  </button>
+                </div>
               </div>
             </div>
           </div>
@@ -437,13 +576,7 @@ export default function App() {
 
       {/* -------- GRAND LINE HUB MODAL -------- */}
       {hubOpen && engine && (
-        <HubModal
-          engine={engine}
-          save={save}
-          initialTab={hubOpen}
-          onClose={() => setHubOpen(null)}
-          onPlayLevel={(lvl) => engine.startLevel(lvl)}
-        />
+        <HubModal engine={engine} save={save} initialTab={hubOpen} onClose={() => setHubOpen(null)} onPlayLevel={(lvl) => engine.startLevel(lvl)} />
       )}
     </div>
   );
