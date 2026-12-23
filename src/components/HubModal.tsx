@@ -1,6 +1,8 @@
 import { useState } from 'react';
-import { Anchor, Compass, Flame, Map, RefreshCw, Shield, Sparkles, Star, Users, X, Zap } from 'lucide-react';
+import { Anchor, ChartLine, Compass, Flame, Map, RefreshCw, Shield, Sparkles, Star, Users, X, Zap } from 'lucide-react';
 import type { GrandLineEngine } from '../game/engine';
+import { storyRatings } from '../game/pcg/calibration';
+import { threatOf } from '../game/pcg/scale';
 import {
   CREWMATE_DEFS,
   GEAR_DEFS,
@@ -11,8 +13,9 @@ import {
   getMaxCrewSlots,
 } from '../game/sagas';
 import type { PlayerSave } from '../game/types';
+import { DifficultyChart } from './DifficultyChart';
 
-export type HubTab = 'upgrades' | 'crew' | 'haki' | 'sagas';
+export type HubTab = 'upgrades' | 'crew' | 'haki' | 'sagas' | 'difficulty';
 
 interface HubModalProps {
   engine: GrandLineEngine;
@@ -79,6 +82,7 @@ export function HubModal({ engine, save, initialTab = 'upgrades', onClose, onPla
               ['crew', `Crew (${save.equippedCrew.length}/${maxSlots})`, Users],
               ['haki', 'Haki & Rebirth', Shield],
               ['sagas', '1,000-Level Map', Map],
+              ['difficulty', 'Difficulty Curve', ChartLine],
             ] as const
           ).map(([key, label, Icon]) => (
             <button
@@ -357,6 +361,7 @@ export function HubModal({ engine, save, initialTab = 'upgrades', onClose, onPla
                   return (
                     <button
                       key={lvl}
+                      title={`Level ${lvl} · threat ${threatOf(storyRatings[lvl - 1]).threat}/10, ${threatOf(storyRatings[lvl - 1]).label}`}
                       onClick={() => {
                         onPlayLevel(lvl);
                         onClose();
@@ -371,8 +376,9 @@ export function HubModal({ engine, save, initialTab = 'upgrades', onClose, onPla
                               : 'border-slate-700 bg-slate-900/70 hover:border-amber-300/60'
                       }`}
                     >
-                      <span className="text-xs font-black">{lvl}</span>
-                      <div className="flex gap-0.5 mt-0.5">
+                      <span className="text-xs font-black leading-none">{lvl}</span>
+                      <span className="text-[9px] font-bold text-slate-400 leading-tight">T{threatOf(storyRatings[lvl - 1]).threat}</span>
+                      <div className="flex gap-0.5">
                         {[1, 2, 3].map((st) => (
                           <Star
                             key={st}
@@ -385,6 +391,20 @@ export function HubModal({ engine, save, initialTab = 'upgrades', onClose, onPla
                 })}
               </div>
             </div>
+          )}
+
+          {tab === 'difficulty' && (
+            <DifficultyChart
+              selected={save.selectedLevel}
+              onPlay={(lvl) => {
+                onPlayLevel(lvl);
+                onClose();
+              }}
+              onWatch={(lvl) => {
+                engine.startWatch(lvl);
+                onClose();
+              }}
+            />
           )}
         </div>
       </div>

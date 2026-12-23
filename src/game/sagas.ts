@@ -1,13 +1,5 @@
 import type { CrewmateDef, GearDef, PlayerSave, SagaConfig } from './types';
 
-export const BRIDGE_WIDTH = 14.4;
-export const LANE_COUNT = 6;
-export const LANE_WIDTH = BRIDGE_WIDTH / LANE_COUNT; // 2.4m per lane
-export const CHUNK_LENGTH = 36; // 36m in 3D world units represents 100 blueprint meters
-export const METERS_PER_UNIT = 100 / CHUNK_LENGTH;
-export const GRAVITY_MPS2 = 34;
-export const BASE_JUMP_VELOCITY = 14.2;
-
 export const SAGA_CONFIGS: SagaConfig[] = [
   {
     sagaId: 1,
@@ -83,13 +75,13 @@ export const SAGA_CONFIGS: SagaConfig[] = [
     pursuerType: 'RAIGO_CLOUD',
     pursuerName: 'Raigo Sphere',
     palette: {
-      skyTop: '#1d4ed8',
-      skyBottom: '#e0f2fe',
-      fogColor: '#cbe8ff',
-      oceanColor: '#f1f5f9',
-      oceanDeep: '#94a3b8',
-      deckPrimary: '#eef6ff',
-      deckSecondary: '#dbeafe',
+      skyTop: '#1e40af',
+      skyBottom: '#a9cdfa',
+      fogColor: '#93bdf0',
+      oceanColor: '#c6dcf7',
+      oceanDeep: '#5b83c0',
+      deckPrimary: '#dceafc',
+      deckSecondary: '#bcd6f5',
       sideWall: '#93c5fd',
       railColor: '#facc15',
       accent: '#38bdf8',
@@ -441,22 +433,48 @@ export function calcExpectedSpeedStat(levelId: number): number {
   return Math.round(12 + levelId * 1.65 + Math.pow(levelId, 1.32) * 0.4);
 }
 
-/** Blueprint §8.3 Guaranteed safe jump reach at horizontal speed v */
-export function calcSafeGapLength(worldVelocity: number, jumpVel = BASE_JUMP_VELOCITY): number {
-  const tAir = (2 * jumpVel) / GRAVITY_MPS2;
-  const maxReach = worldVelocity * tAir;
-  return maxReach * 0.62; // generous 38% safety margin for crisp human play
+/** Lowest run speed for level L. The game never runs slower, so every verified level stays fair. */
+export function calcMinSpeed(levelId: number): number {
+  return speedStatToWorldVelocity(calcExpectedSpeedStat(levelId));
 }
 
-/** Blueprint §8.4 Hazard density per 100m chunk */
-export function calcObstacleDensity(levelId: number): number {
-  return 1.5 + 4.2 * Math.pow(Math.max(1, levelId) / 1000, 0.72);
+/**
+ * Overall design pressure 0..1 that drives the generator (obstacle beat rate, hazard mix, gap size).
+ * Smoothly rises with level, with extra squeeze on act bosses and saga finales.
+ */
+export function calcPressure(levelId: number): number {
+  const L = Math.max(1, Math.min(1000, levelId));
+  const base = 0.04 + 0.92 * Math.pow((L - 1) / 999, 0.8);
+  const milestone = L % 100 === 0 ? 0.06 : L % 25 === 0 ? 0.035 : 0;
+  return base + milestone;
 }
 
-/** Pursuer wave speed stays slightly behind expected level speed for tension */
+/** Blueprint §8.4 pursuer wave speed: just below the level's expected speed. */
 export function calcWaveVelocity(levelId: number): number {
-  return speedStatToWorldVelocity(calcExpectedSpeedStat(levelId)) * 0.81;
+  return calcMinSpeed(levelId) * 0.84;
 }
+
+/** Blueprint §6 "First Appears" column: the level at which each mechanic enters the game. */
+export const FIRST_APPEARS = {
+  LOW_BARRIER: 1,
+  BARRICADE: 2,
+  HIGH_BEAM: 3,
+  ROLLING_BOULDER: 5,
+  GAP: 15,
+  SWINGING_GATE: 20,
+  QUICKSAND: 105,
+  ICE: 155,
+  CRUMBLE: 210,
+  LIGHTNING_AOE: 230,
+  CANNONBALL_AOE: 350,
+  LASER_SWEEP: 475,
+  SEA_PRISM: 505,
+  LAVA: 551,
+  MAGMA_FIST_AOE: 560,
+  BIRDCAGE_CURTAIN: 726,
+  TIDAL_SLASH: 760,
+  SPINNING_BLADE: 820,
+} as const;
 
 /** Telegraph duration with Observation Haki bonus */
 export function calcTelegraphDuration(levelId: number, obsHaki: number): number {
@@ -527,6 +545,8 @@ export function createDefaultSave(): PlayerSave {
     muted: false,
     totalRuns: 0,
     totalBerriesEarned: 0,
+    cameraView: 'chase',
+    quality: 'auto',
   };
 }
 
