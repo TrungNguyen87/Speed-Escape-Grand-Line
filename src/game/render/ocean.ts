@@ -12,7 +12,7 @@ export class Ocean {
   readonly mesh: THREE.Mesh;
   private readonly uniforms;
 
-  constructor(segments: number) {
+  constructor(segments: number, simpleWater: boolean) {
     this.uniforms = THREE.UniformsUtils.merge([
       THREE.UniformsLib.fog,
       {
@@ -29,6 +29,7 @@ export class Ocean {
       },
     ]);
     const material = new THREE.ShaderMaterial({
+      defines: simpleWater ? { SIMPLE_WATER: 1 } : {},
       uniforms: this.uniforms,
       fog: true,
       vertexShader: /* glsl */ `
@@ -106,12 +107,18 @@ export class Ocean {
           vec3 col = mix(uDeep, uShallow, smoothstep(0.25, 0.75, patches * 0.65 + h * 0.35));
 
           if (uKind == 0) {
+            #ifdef SIMPLE_WATER
+            // Reuse wave height instead of two cell searches per pixel.
+            float crest = sin(q.y * 1.4 + q.x * 0.6 + patches * 12.0 + uTime);
+            col = mix(col, uFoam, smoothstep(0.9, 1.0, crest) * h * near * 0.32);
+            #else
             // two nets of light: broad and soft, fine and bright
             vec2 warp = vec2(noise(q * 0.19 + uTime * 0.1), noise(q * 0.19 - uTime * 0.12)) * 1.4;
             float broad = 1.0 - smoothstep(0.02, 0.16, cells(q * 0.12 + warp * 0.3));
             col = mix(col, uShallow * 1.18 + 0.02, broad * 0.5 * (0.35 + 0.65 * near));
             float fine = 1.0 - smoothstep(0.012, 0.075, cells(q * 0.27 + warp * 0.55 + 11.0));
             col = mix(col, uFoam, fine * 0.34 * near * smoothstep(0.35, 0.75, noise(q * 0.07 + 5.0)));
+            #endif
           } else if (uKind == 1) {
             // wind ripples on the dunes
             float warp = noise(q * 0.09) * 7.0;

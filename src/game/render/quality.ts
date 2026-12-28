@@ -20,14 +20,14 @@ export function isSoftwareGl(): boolean {
   return /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(gpu);
 }
 
-/** `?quality=high|low` wins over the saved setting; "auto" picks low for software GL. */
+/** `?quality=high|low` wins over the saved setting; "auto" picks low for touch devices and software GL. */
 export function resolveQuality(setting: QualitySetting): Quality {
   const url = new URLSearchParams(window.location.search).get('quality');
   const wanted = url === 'high' || url === 'low' ? url : setting;
-  const level = wanted === 'auto' ? (isSoftwareGl() ? 'low' : 'high') : wanted;
   const mobile = window.matchMedia?.('(pointer: coarse)').matches ?? false;
+  const level = wanted === 'auto' ? (mobile || isSoftwareGl() ? 'low' : 'high') : wanted;
   if (level === 'low') {
-    return { level, pixelRatio: 1, shadows: false, shadowSize: 0, postfx: false, outlines: true, particles: 220, oceanSegments: 90 };
+    return { level, pixelRatio: 1, shadows: false, shadowSize: 0, postfx: false, outlines: true, particles: mobile ? 144 : 220, oceanSegments: mobile ? 64 : 90 };
   }
   return {
     level,

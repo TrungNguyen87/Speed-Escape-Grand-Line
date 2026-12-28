@@ -4,9 +4,10 @@
  * the chibi crewmates who follow (their own colours, antlered hat, katana, halo or cap).
  */
 import * as THREE from 'three';
+import { hairColor, original, type Look } from '../looks';
 import type { CrewmateDef } from '../types';
 import { FACE_PATCH, faceMaterial, faceTexture, type Expression } from './face';
-import { GRADIENT, PAINTED, Parts, addOutlineNormals, disposeTree, outlineMaterial, shade, shared, type Place } from './toon';
+import { GRADIENT, PAINTED, Parts, addOutlineNormals, disposeTree, outlineMaterial, shade, type Place } from './toon';
 
 const SKIN = '#f7cfa4';
 const SHIRT = '#e02f2f';
@@ -117,22 +118,49 @@ function onHead(radius: number, around: number, up: number): THREE.Vector3 {
 }
 
 /** A neat rounded cap of hair: a smooth shell with a soft side-swept fringe. Capped heads wear it lower. */
-function hair(paint: Paint, radius: number, cy: number, color: string, tint?: Tint, capped = false): void {
+function hair(paint: Paint, radius: number, cy: number, color: string, tint?: Tint, capped = false, style = 0): void {
   paint.add(trimmed(radius * 1.05, hairline), color, { p: [0, cy, 0] }, tint);
   const k = radius / 0.34;
   /** A flattened round lock lying on the head; `roll` sweeps it sideways. */
   const lock = (around: number, up: number, w: number, h: number, d: number, roll: number) => {
-    const geo = sphere(1, 16, 12).scale(w * k, h * k, d * k);
+    if (capped && Math.abs(around) < 1.1) {
+      h *= 0.53;
+      d *= 0.55;
+    }
+    if (style === 1) {
+      w *= 1.12;
+      h *= 0.86;
+      d *= 1.28;
+    } else if (style === 2) {
+      roll *= 1.5;
+      h *= Math.abs(around) > 1 ? 1.5 : 1.1;
+    }
+    const geo = sphere(1, 12, 9);
+    const pos = geo.getAttribute('position');
+    for (let i = 0; i < pos.count; i++) {
+      const t = (1 - pos.getY(i)) / 2;
+      const taper = style === 1 ? 1 : style === 2 ? 1.35 * (1 - t) : 1.12 - 0.88 * t * t;
+      const sweep = Math.sign(roll) * 0.45 * t * t;
+      pos.setXYZ(i, (pos.getX(i) * taper + sweep) * w * k, pos.getY(i) * h * k, pos.getZ(i) * d * k);
+    }
+    geo.computeVertexNormals();
     geo.applyQuaternion(new THREE.Quaternion().setFromEuler(new THREE.Euler(up, -around, roll, 'YXZ')));
-    const at = onHead(radius * 1.02, around, up);
+    const at = onHead(radius * (capped && Math.abs(around) < 1.5 ? 0.96 : 1.02), around, up);
     paint.add(geo.translate(at.x, at.y, at.z), color, { p: [0, cy, 0] }, tint);
   };
-  const up = capped ? 0.44 : 0.78;
-  lock(-0.5, up - 0.02, 0.14, 0.06, 0.06, 0.34);
-  lock(0.02, up + 0.04, 0.15, 0.065, 0.06, 0.3);
-  lock(0.55, up - 0.04, 0.12, 0.055, 0.055, -0.42);
-  for (const s of [-1, 1]) lock(s * 1.3, capped ? 0.12 : 0.24, 0.055, capped ? 0.085 : 0.12, 0.05, s * 0.12);
-  for (let i = 0; i < 5; i++) lock(Math.PI - 1.1 + i * 0.55, -0.24, 0.11, 0.1, 0.07, 0);
+  const up = capped ? 0.4 : 0.74;
+  lock(-0.74, up - 0.14, 0.088, 0.122, 0.065, 0.45);
+  lock(-0.39, up, 0.095, 0.117, 0.068, 0.64);
+  lock(-0.04, up + 0.04, 0.092, 0.116, 0.068, 0.48);
+  lock(0.35, up, 0.096, 0.10, 0.065, -0.42);
+  lock(0.73, up - 0.14, 0.084, 0.122, 0.064, -0.46);
+  for (const s of [-1, 1]) {
+    lock(s * 1.12, 0.26, 0.063, 0.133, 0.052, -s * 0.28);
+    lock(s * 1.42, 0.18, 0.072, 0.124, 0.058, s * 0.18);
+  }
+  for (let i = -3; i <= 3; i++) {
+    lock(Math.PI + i * 0.39, -0.31 + 0.018 * i * i, 0.09, i % 2 ? 0.118 : 0.136, 0.075, i * 0.12 + 0.09);
+  }
 }
 
 function ears(paint: Paint, radius: number, cy: number, tint?: Tint): void {
@@ -239,6 +267,7 @@ function strawHat(): THREE.Group {
 }
 
 export interface Pose {
+  dressing?: boolean;
   time: number;
   speed: number;
   vy: number;
@@ -289,7 +318,7 @@ export class Captain {
     blending: THREE.AdditiveBlending,
     side: THREE.DoubleSide,
   });
-  private gear = 1;
+  private gear = 0;
   private brow = HAIR;
   private phase = 0;
   private flipLeft = 0;
@@ -298,7 +327,7 @@ export class Captain {
   private squashVelocity = 0;
   private wasGrounded = true;
 
-  constructor() {
+  constructor(private readonly def?: CrewmateDef, private readonly look: Look = original) {
     this.root.add(this.flip);
     this.flip.position.y = 0.8;
     this.body = joint(this.flip, 0, -0.8);
@@ -409,13 +438,21 @@ export class Captain {
     this.head = joint(this.torso, 0, 0.5);
     const skull = new Paint();
     this.face = head(skull, this.head, HEAD_R, HEAD_Y, this.faceMat, 'skin');
-    hair(skull, HEAD_R, HEAD_Y, HAIR, 'hair');
+    hair(skull, HEAD_R, HEAD_Y, HAIR, 'hair', !!def && wearsCap(def), look.hair);
     skull.attach(this.head, this.layers, 0.022);
-    // tipped back so the face shows under the brim
-    const hat = strawHat();
-    hat.position.y = 0.2;
-    joint(this.head, 0, HEAD_Y).add(hat);
-    hat.parent!.rotation.x = 0.24;
+    if (def) {
+      const sword = def.passiveKey === 'slicer';
+      const mount = joint(sword ? this.hips : this.head, 0, sword ? -0.5 : HEAD_Y, 0);
+      mount.scale.setScalar(sword ? 1.6 : HEAD_R / HEAD);
+      const extras = new Paint();
+      accessories(extras, mount, def, 0);
+      if (!['liberation', 'burn'].includes(def.passiveKey)) extras.attach(mount, null, 0.015);
+    } else {
+      const hat = strawHat();
+      hat.position.y = 0.2;
+      joint(this.head, 0, HEAD_Y).add(hat);
+      hat.parent!.rotation.x = 0.24;
+    }
 
     // two scarf tails of different lengths
     for (const side of [-1, 1]) {
@@ -479,6 +516,13 @@ export class Captain {
     if (gear !== this.gear) {
       this.gear = gear;
       const colors = formColors(gear);
+      if (this.def) {
+        colors.shirt = this.def.color;
+        colors.shirtDark = this.def.accent;
+        colors.shorts = this.def.accent;
+        colors.hair = CREW_HAIR;
+      }
+      colors.hair = hairColor(this.look, colors.hair);
       const c = new THREE.Color();
       for (const layer of this.layers) {
         const attr = layer.geometry.getAttribute('color') as THREE.BufferAttribute;
@@ -488,7 +532,7 @@ export class Captain {
         }
         attr.needsUpdate = true;
       }
-      this.brow = gear >= 5 ? '#c9b7a4' : HAIR;
+      this.brow = colors.hair === '#ffffff' ? '#c9b7a4' : colors.hair;
       this.cloudHalo.visible = gear >= 5;
     }
     const color = fruit ?? (gear >= 5 ? 0xfef08a : gear === 4 ? 0xc084fc : gear >= 2 ? 0xf8fafc : null);
@@ -518,7 +562,7 @@ export class Captain {
   }
 
   private express(expr: Expression): void {
-    const tex = faceTexture(expr, this.brow);
+    const tex = faceTexture(expr, this.brow, this.look);
     if (this.faceMat.map !== tex) this.faceMat.map = this.faceMat.emissiveMap = tex;
   }
 
@@ -546,7 +590,7 @@ export class Captain {
     let hipY = HIP;
     let rate = 16;
     // waving hello now and then while waiting
-    const wave = p.mode === 'idle' && p.time % 7 < 1.7;
+    const wave = !p.dressing && p.mode === 'idle' && p.time % 7 < 1.7;
     let expression: Expression = p.time % 3.3 < 0.13 ? 'blink' : 'open';
 
     if (p.mode === 'idle') {
@@ -650,7 +694,7 @@ export class Captain {
       rate = 30;
       if (p.dashing) expression = 'focus';
     }
-    this.express(expression);
+    this.express(p.dressing ? 'open' : expression);
 
     left.hip.rotation.x = damp(left.hip.rotation.x, thighL, rate, dt);
     right.hip.rotation.x = damp(right.hip.rotation.x, thighR, rate, dt);
@@ -720,17 +764,19 @@ const CREW_HAIR = '#4a2b17';
 const HEAD = 0.27;
 const CREW_HEAD_Y = 0.76;
 
-let crewFace: THREE.MeshToonMaterial | null = null;
+function wearsCap({ passiveKey }: CrewmateDef) {
+  return !['slicer', 'liberation', 'burn'].includes(passiveKey);
+}
 
 /** A half-height follower in its own colours; the headgear and tools tell the roles apart. */
-export function buildCrewmate(def: CrewmateDef): THREE.Group {
+export function buildCrewmate(def: CrewmateDef, look = original): THREE.Group {
   const group = new THREE.Group();
   const paint = new Paint();
-  const { color, accent, passiveKey } = def;
-  crewFace ??= shared(faceMaterial('open', CREW_HAIR));
+  const { color, accent } = def;
+  const hairShade = hairColor(look, CREW_HAIR);
+  const crewFace = faceMaterial('open', hairShade, look);
   head(paint, group, HEAD, CREW_HEAD_Y, crewFace);
-  const capped = passiveKey !== 'slicer' && passiveKey !== 'liberation' && passiveKey !== 'burn';
-  hair(paint, HEAD, CREW_HEAD_Y, CREW_HAIR, undefined, capped);
+  hair(paint, HEAD, CREW_HEAD_Y, hairShade, undefined, wearsCap(def), look.hair);
   paint
     .add(
       lathe([
@@ -754,7 +800,13 @@ export function buildCrewmate(def: CrewmateDef): THREE.Group {
       .add(sphere(0.062, 10, 8), SKIN, { p: [s * 0.282, 0.26, 0] });
   }
 
-  const y = CREW_HEAD_Y;
+  accessories(paint, group, def, CREW_HEAD_Y);
+  paint.attach(group, null, 0.018);
+  return group;
+}
+
+function accessories(paint: Paint, group: THREE.Group, def: CrewmateDef, y: number) {
+  const { color, accent, passiveKey } = def;
   if (passiveKey === 'shield') {
     // a tall round hat with a pair of antlers
     paint
@@ -793,10 +845,8 @@ export function buildCrewmate(def: CrewmateDef): THREE.Group {
     group.add(halo);
   } else {
     paint
-      .add(new THREE.SphereGeometry(0.3, 24, 14, 0, Math.PI * 2, 0, Math.PI * 0.46), accent, { p: [0, y + 0.06, 0.02], s: [1.06, 0.98, 1.02] })
-      .add(ring(0.296, 0.03), shade(accent, -0.14), { p: [0, y + 0.1, 0.02], r: flat, s: [1.05, 1.01, 1] })
+      .add(new THREE.SphereGeometry(0.308, 24, 14, 0, Math.PI * 2, 0, Math.PI * 0.46), accent, { p: [0, y + 0.06, 0.02], s: [1.06, 0.98, 1.02] })
+      .add(ring(0.309, 0.033), shade(accent, -0.14), { p: [0, y + 0.1, 0.008], r: flat, s: [1.05, 1.01, 1] })
       .add(sphere(0.045, 10, 8), shade(accent, -0.14), { p: [0, y + 0.36, 0.02] });
   }
-  paint.attach(group, null, 0.018);
-  return group;
 }

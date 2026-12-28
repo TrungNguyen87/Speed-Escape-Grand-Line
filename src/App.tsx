@@ -27,6 +27,7 @@ import { ThreatBadge, formatOdds } from './components/ThreatBadge';
 import { TitleLockup } from './components/TitleLockup';
 import { ViewPicker } from './components/ViewPicker';
 import { CAMERA_VIEWS } from './game/camera';
+import { original, styles } from './game/looks';
 import { GrandLineEngine } from './game/engine';
 import { CREWMATE_DEFS, GEAR_DEFS, getDailySeedLevel, loadSave } from './game/sagas';
 import type { PlayerSave, QualitySetting, RunHudSnapshot } from './game/types';
@@ -96,6 +97,7 @@ export default function App() {
   const [save, setSave] = useState<PlayerSave>(() => loadSave());
   const [snap, setSnap] = useState<RunHudSnapshot | null>(null);
   const [hubOpen, setHubOpen] = useState<HubTab | null>(null);
+  const [dressing, setDressing] = useState(false);
   const [dockOpen, setDockOpen] = useState(true);
   const [viewsOpen, setViewsOpen] = useState(false);
   const [showGo, setShowGo] = useState(false);
@@ -126,14 +128,20 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (engineRef.current) engineRef.current.menuOpen = hubOpen !== null;
-  }, [hubOpen]);
+    if (engineRef.current) {
+      engineRef.current.menuOpen = hubOpen !== null || dressing;
+      engineRef.current.setDressing(dressing);
+    }
+  }, [hubOpen, dressing]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.code === 'KeyH') setDockOpen((v) => !v);
       // after the game's own handler has ignored the key, close the hub
-      if (e.code === 'Escape') setHubOpen(null);
+      if (e.code === 'Escape') {
+        setHubOpen(null);
+        setDressing(false);
+      }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -143,6 +151,7 @@ export default function App() {
   const phase = snap?.phase ?? 'title';
   const view = snap?.cameraView ?? save.cameraView;
   const viewName = CAMERA_VIEWS.find((v) => v.id === view)?.name ?? view;
+  const look = save.looks[save.leader] ?? original;
   const daily = getDailySeedLevel();
   const activeGear = GEAR_DEFS[Math.max(0, Math.min(GEAR_DEFS.length - 1, save.gearTier - 1))];
   const inRun = phase === 'playing' || phase === 'countdown' || phase === 'finishing';
@@ -182,7 +191,7 @@ export default function App() {
       <div ref={mountRef} className="absolute inset-0 w-full h-full" />
 
       {/* -------- TITLE SCREEN -------- */}
-      {phase === 'title' && !hubOpen && (
+      {phase === 'title' && !hubOpen && !dressing && (
         <div className="absolute inset-0 z-20 pointer-events-none flex flex-col justify-between gap-3 p-4 sm:p-7 short:p-2.5 text-ink">
           <div className="flex items-start justify-between gap-4 max-sm:flex-1 max-sm:items-stretch max-sm:min-h-0">
             <div className="flex flex-col items-start w-full max-w-[470px] short:max-w-[330px] max-h-[calc(100vh-1rem)] max-sm:max-h-full overflow-y-auto pointer-events-auto max-sm:pointer-events-none max-sm:[&>*]:pointer-events-auto pb-1">
@@ -224,6 +233,14 @@ export default function App() {
                   Difficulty
                 </button>
               </div>
+              <div className="grid grid-cols-2 gap-2 mt-2 w-full max-w-[420px] short:max-w-[290px] max-sm:self-center">
+                <button type="button" onClick={() => setDressing(true)} className="btn btn-sea py-2 text-sm">
+                  Runner &amp; Style
+                </button>
+                <button type="button" onClick={() => engine?.startEndless(true)} className="btn btn-gold py-2 text-sm">
+                  ∞ Nonstop
+                </button>
+              </div>
               <button type="button" onClick={() => setViewsOpen((v) => !v)} className="btn mt-2.5 px-3 py-1 text-[13px] short:hidden max-sm:self-center" aria-expanded={viewsOpen}>
                 <Camera className="w-4 h-4" />
                 Camera: {viewName}
@@ -252,15 +269,39 @@ export default function App() {
 
           <div className="flex items-center justify-center short:hidden max-sm:hidden">
             {isTouch ? (
-              <div className="card !rounded-xl px-4 py-1.5 text-[11px] font-black text-center">Flick to change lane · tap or swipe up to jump · swipe down to slide</div>
+              <div className="card !rounded-xl px-4 py-1.5 text-[11px] font-black text-center">Flick to steer · tap twice to double jump · swipe down to slide</div>
             ) : (
               <div className="card !rounded-xl px-4 py-1.5 text-[11px] font-black text-center leading-6">
-                <span className="key">A</span> <span className="key">D</span> lane (hold to steer) · <span className="key">Space</span> jump, twice to sky-walk · <span className="key">S</span> slide or dive · <span className="key">Shift</span> burst ·{' '}
+                <span className="key">A</span> <span className="key">D</span> lane (hold to steer) · <span className="key">Space</span> jump, twice to double jump · <span className="key">S</span> slide or dive · <span className="key">Shift</span> burst ·{' '}
                 <span className="key">C</span> camera · <span className="key">Q</span> look back · <span className="key">Esc</span> pause
               </div>
             )}
           </div>
         </div>
+      )}
+
+      {phase === 'title' && dressing && engine && (
+        <section aria-label="Runner and style" className="absolute z-20 bottom-3 inset-x-3 mx-auto max-w-sm max-h-[46vh] overflow-auto card p-4 text-ink landscape:inset-x-auto landscape:left-3 landscape:bottom-1/2 landscape:translate-y-1/2 landscape:max-h-[94vh] landscape:w-[40vw]">
+          <div className="flex items-center justify-between mb-2">
+            <h2 className="font-display text-xl">Main runner</h2>
+            <button type="button" className="btn btn-gold px-4 py-1" onClick={() => setDressing(false)}>Done</button>
+          </div>
+          <select aria-label="Main runner" className="w-full rounded-xl border-2 border-ink p-2 font-black bg-white" value={save.leader} onChange={e => engine.dressRunner(e.target.value)}>
+            <option value="captain">Captain Rookie</option>
+            {CREWMATE_DEFS.filter(c => save.unlockedCrew.includes(c.id)).map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+          </select>
+          <p className="my-2 text-xs font-bold">Recruit more runners in Hub &amp; Crew. Equipped perks stay active.</p>
+          <div className="grid grid-cols-2 gap-2">
+            {(Object.keys(styles) as (keyof typeof styles)[]).map(key => (
+              <label key={key} className="text-xs font-black capitalize">{key === 'color' ? 'Hair color' : key}
+                <select className="block w-full mt-1 p-1.5 rounded-lg border-2 border-ink bg-white text-sm" value={look[key]} onChange={e => engine.dressRunner(save.leader, { ...look, [key]: Number(e.target.value) })}>
+                  {styles[key].map((name, i) => <option key={name} value={i}>{name}</option>)}
+                </select>
+              </label>
+            ))}
+            <button type="button" className="btn self-end text-xs py-2" onClick={() => engine.dressRunner(save.leader, original)}>Reset look</button>
+          </div>
+        </section>
       )}
 
       {/* danger vignette when post-processing is off */}
@@ -279,7 +320,7 @@ export default function App() {
               <div className="card px-3 py-1.5 w-[210px] sm:w-[280px]">
                 <div className="flex items-center justify-between gap-2">
                   <span className="font-display text-[13px] sm:text-[15px] truncate">
-                    {snap.mode === 'endless' ? `Endless · Lv. ${snap.levelId}` : snap.mode === 'daily' ? 'Daily' : `Lv. ${snap.levelId}`} · {snap.actName}
+                    {snap.mode === 'nonstop' ? 'Nonstop' : snap.mode === 'endless' ? `Endless · Lv. ${snap.levelId}` : snap.mode === 'daily' ? 'Daily' : `Lv. ${snap.levelId}`} · {snap.actName}
                   </span>
                   {snap.isBoss && <span className="shrink-0 rounded-md border-2 border-ink bg-berry px-1 text-[10px] font-black text-white">BOSS</span>}
                 </div>
@@ -336,6 +377,15 @@ export default function App() {
                 {snap.bannerText}
               </div>
             )}
+            {/* first-time prompt */}
+            {snap.lesson && !watching && (
+              <div className="flex justify-center" role="status">
+                <div key={snap.lesson.title} className="card animate-pop px-4 py-1 text-center max-w-[92vw]">
+                  <div className="font-display text-lg sm:text-xl text-berry">{snap.lesson.title}</div>
+                  <div className="text-xs sm:text-sm font-black">{isTouch ? snap.lesson.touch : snap.lesson.keys}</div>
+                </div>
+              </div>
+            )}
           </div>
 
           {/* combo */}
@@ -345,16 +395,6 @@ export default function App() {
                 ×{snap.combo}
               </div>
               <div className="shout-sm text-base">COMBO</div>
-            </div>
-          )}
-
-          {/* first-time prompt */}
-          {snap.lesson && !watching && (
-            <div className="absolute inset-x-0 bottom-[34%] sm:bottom-[26%] flex justify-center px-3" role="status">
-              <div key={snap.lesson.title} className="card animate-pop px-5 py-2 text-center max-w-[92vw]">
-                <div className="font-display text-xl sm:text-2xl text-berry">{snap.lesson.title}</div>
-                <div className="text-xs sm:text-sm font-black">{isTouch ? snap.lesson.touch : snap.lesson.keys}</div>
-              </div>
             </div>
           )}
 
@@ -381,8 +421,9 @@ export default function App() {
                     <Wind className="w-5 h-5" /> BURST
                   </button>
                 </div>
-                <button type="button" onPointerDown={() => engine?.mobileJump()} className={`${touchButton} w-[84px] h-[84px] bg-sea text-base`}>
-                  <ArrowUp className="w-6 h-6" /> JUMP
+                <button type="button" onPointerDown={() => engine?.mobileJump()} className={`${touchButton} w-[84px] h-[84px] ${snap.jumpsLeft === 0 ? 'bg-stone-500' : snap.jumpsLeft < snap.maxJumps ? 'bg-sky-600 ring-4 ring-white/80' : 'bg-sea'} text-base`}>
+                  <ArrowUp className="w-6 h-6" />
+                  {snap.jumpsLeft > 0 && snap.jumpsLeft < snap.maxJumps ? 'DOUBLE' : 'JUMP'}
                 </button>
               </div>
             )}
@@ -479,7 +520,7 @@ export default function App() {
                 </button>
               </div>
               <button type="button" onClick={() => engine?.returnToTitle()} className="text-sm font-black underline underline-offset-4 opacity-60 hover:opacity-100 cursor-pointer">
-                Return to Title
+                {snap?.mode === 'nonstop' ? 'Save rewards & return to title' : 'Return to Title'}
               </button>
             </div>
           </div>

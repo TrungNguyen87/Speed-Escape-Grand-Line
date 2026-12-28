@@ -58,6 +58,7 @@ export class CameraRig {
   private zoom = 1;
   private yaw = 0;
   private lookBack = false;
+  dressing = false;
   private readonly pose: Pose = { px: 0, py: 7, pz: 11, lx: 0, ly: 1, lz: -15, fov: 58 };
   private directorClock = 0;
   private directorCut = 0;
@@ -185,6 +186,10 @@ export class CameraRig {
       want.fov += narrow * 8;
     }
 
+    if (shot === 'title' && this.dressing) {
+      const portrait = camera.aspect < 1;
+      want = { px: t.x, py: 1.65, pz: portrait ? -3.9 : -3.1, lx: t.x - (portrait ? 0 : 0.68), ly: portrait ? 0.94 : 1.28, lz: 0, fov: 40 };
+    }
     const k = this.snapNext ? 1 : 1 - Math.exp(-rate * dt);
     this.snapNext = false;
     const p = this.pose;

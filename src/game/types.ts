@@ -4,7 +4,7 @@ export type { DevilFruitType } from './sim/types';
 
 export type GamePhase = 'title' | 'countdown' | 'playing' | 'paused' | 'finishing' | 'victory' | 'gameover';
 /** `watch` replays the solver bot's verified run of a level. */
-export type GameMode = 'story' | 'endless' | 'daily' | 'watch';
+export type GameMode = 'story' | 'nonstop' | 'endless' | 'daily' | 'watch';
 export type CameraView = 'chase' | 'rush' | 'crow' | 'top' | 'iso' | 'side' | 'fpv' | 'director';
 export type QualitySetting = 'auto' | 'high' | 'low';
 
@@ -105,6 +105,8 @@ export interface GearDef {
 }
 
 export interface PlayerSave {
+  leader: string;
+  looks: Record<string, import('./looks').Look>;
   highestLevel: number;
   selectedLevel: number;
   berries: number;

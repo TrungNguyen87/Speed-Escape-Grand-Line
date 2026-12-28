@@ -537,6 +537,8 @@ export function createDefaultSave(): PlayerSave {
     rebirths: 0,
     poneglyphShards: 0,
     unlockedCrew: ['koby'],
+    leader: 'captain',
+    looks: {},
     equippedCrew: ['koby'],
     levelStars: {},
     endlessBestMeters: 0,

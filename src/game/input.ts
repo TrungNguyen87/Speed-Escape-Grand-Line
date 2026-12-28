@@ -24,12 +24,14 @@ const DASH = ['ShiftLeft', 'ShiftRight', 'KeyE'];
 
 export class InputController {
   private readonly held = new Set<string>();
-  private jumpEdge = false;
+  // Preserve two taps received between simulation ticks.
+  private pendingJumps = 0;
+  private jumpDelay = 0;
   private slideEdge = false;
   private dashEdge = false;
   /** A steering key pressed and released between two ticks still counts. */
   private nudge = 0;
-  private drag = { id: -1, x: 0, y: 0, startX: 0, startY: 0, at: 0, swiped: false, steer: 0, moved: 0 };
+  private drag = { id: -1, x: 0, y: 0, startX: 0, startY: 0, at: 0, swiped: false, sampled: false, steer: 0, moved: 0 };
   private orbiting = -1;
   private orbitX = 0;
   private touchHoldUntil = 0;
@@ -57,21 +59,27 @@ export class InputController {
   sample(out: Controls): Controls {
     const side = this.h.sideView();
     let steer = this.drag.steer;
+    if (Math.abs(steer) > 0.45) this.drag.sampled = true;
     if (this.any(LEFT) || (side && this.any(UP))) steer -= 1;
     if (this.any(RIGHT) || (side && this.any(DOWN))) steer += 1;
     if (steer === 0) steer = this.nudge;
     this.nudge = 0;
     out.steer = Math.max(-1, Math.min(1, steer));
-    out.jump = this.jumpEdge;
+    if (this.jumpDelay > 0) this.jumpDelay--;
+    out.jump = this.pendingJumps > 0 && this.jumpDelay === 0;
+    if (out.jump) {
+      this.pendingJumps--;
+      this.jumpDelay = 8; // allow the first jump to gain height
+    }
     out.jumpHeld = this.held.has('Space') || (!side && this.any(UP)) || performance.now() < this.touchHoldUntil;
     out.slide = this.slideEdge;
     out.dash = this.dashEdge;
-    this.jumpEdge = this.slideEdge = this.dashEdge = false;
+    this.slideEdge = this.dashEdge = false;
     return out;
   }
 
   jump(): void {
-    this.jumpEdge = true;
+    this.pendingJumps = Math.min(2, this.pendingJumps + 1);
     this.touchHoldUntil = performance.now() + 300;
   }
 
@@ -85,7 +93,10 @@ export class InputController {
 
   readonly clear = (): void => {
     this.held.clear();
-    this.jumpEdge = this.slideEdge = this.dashEdge = false;
+    this.pendingJumps = 0;
+    this.jumpDelay = 0;
+    this.touchHoldUntil = 0;
+    this.slideEdge = this.dashEdge = false;
     this.nudge = 0;
     this.drag.id = -1;
     this.drag.steer = 0;
@@ -120,7 +131,7 @@ export class InputController {
     const side = this.h.sideView();
     if (LEFT.includes(e.code) || (side && UP.includes(e.code))) this.nudge = -1;
     if (RIGHT.includes(e.code) || (side && DOWN.includes(e.code))) this.nudge = 1;
-    if (e.code === 'Space' || (!side && UP.includes(e.code))) this.jumpEdge = true;
+    if (e.code === 'Space' || (!side && UP.includes(e.code))) this.pendingJumps = Math.min(2, this.pendingJumps + 1);
     else if ((!side && DOWN.includes(e.code)) || SLIDE.includes(e.code)) this.slideEdge = true;
     else if (DASH.includes(e.code)) this.dashEdge = true;
   };
@@ -137,7 +148,7 @@ export class InputController {
       return;
     }
     if (e.button !== 0) return;
-    this.drag = { id: e.pointerId, x: e.clientX, y: e.clientY, startX: e.clientX, startY: e.clientY, at: performance.now(), swiped: false, steer: 0, moved: 0 };
+    this.drag = { id: e.pointerId, x: e.clientX, y: e.clientY, startX: e.clientX, startY: e.clientY, at: performance.now(), swiped: false, sampled: false, steer: 0, moved: 0 };
   };
 
   private readonly onPointerMove = (e: PointerEvent): void => {
@@ -172,8 +183,9 @@ export class InputController {
     }
     const d = this.drag;
     if (e.pointerId !== d.id) return;
+    if (e.type === 'pointerup' && !d.sampled && !d.swiped && Math.abs(d.steer) > 0.45) this.nudge = d.steer;
     // a quick tap jumps
-    if (e.pointerType !== 'mouse' && !d.swiped && d.moved < 12 && performance.now() - d.at < 240 && this.h.playing()) this.jump();
+    if (e.type === 'pointerup' && e.pointerType !== 'mouse' && !d.swiped && d.moved < 12 && performance.now() - d.at < 240 && this.h.playing()) this.jump();
     d.id = -1;
     d.steer = 0;
   };

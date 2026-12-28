@@ -5,6 +5,7 @@
 import * as THREE from 'three';
 import { TRACK_WIDTH } from '../sim/constants';
 import type { Chunk, Obstacle } from '../sim/types';
+import { original, type Look } from '../looks';
 import type { CrewmateDef, SagaConfig } from '../types';
 import { Captain, buildCrewmate, type Pose } from './characters';
 import { Effects } from './effects';
@@ -17,7 +18,8 @@ import type { Quality } from './quality';
 import { Scenery, buildShip } from './scenery';
 import { Sky, skyLook } from './sky';
 import { setSurfaceTime } from './surfaces';
-import { disposeTree } from './toon';
+import type { Patrol } from '../chase';
+import { Parts, disposeTree } from './toon';
 import { ChunkView, buildDock } from './track';
 
 export interface StageFrame {
@@ -30,6 +32,7 @@ export interface StageFrame {
   pose: Pose;
   /** How long (s) a blast is telegraphed for on this level. */
   telegraph: number;
+  patrol: Patrol | null;
   pursuerZ: number | null;
   /** False over a gap, where no ground shadow should show. */
   overGround: boolean;
@@ -70,7 +73,7 @@ export class Stage {
   readonly scene = new THREE.Scene();
   readonly camera = new THREE.PerspectiveCamera(58, 16 / 9, 0.1, 1000);
   readonly effects: Effects;
-  readonly captain = new Captain();
+  captain = new Captain();
   private readonly postfx: PostFx | null = null;
   private readonly sky = new Sky();
   private readonly ocean: Ocean;
@@ -90,6 +93,22 @@ export class Stage {
   private startDock: THREE.Group | null = null;
   private finishDock: THREE.Group | null = null;
   private ship: THREE.Group | null = null;
+  private readonly targetRing = new THREE.Mesh(
+    new THREE.RingGeometry(0.83, 1, 32),
+    new THREE.MeshBasicMaterial({ color: 0xff293a, transparent: true, depthWrite: false })
+  );
+  private readonly drones = [0xef4135, 0xf97316].map(color => {
+    const hull = new Parts()
+      .ball(0.38, 0x22263b, 0, 0, 0, [1, 0.88, 1.18])
+      .round(0.64, 0.17, 0.18, 0.06, color, 0, 0.04, -0.31)
+      .box(0.35, 0.12, 0.1, 0xffc448, 0, 0, 0.43);
+    for (const side of [-1, 1]) {
+      hull.box(0.49, 0.13, 0.38, color, side * 0.47, 0.08, 0, [0, 0, side * 0.38]);
+      hull.cyl(0.17, 0.12, 0.22, 0x202437, side * 0.65, 0.18, 0);
+      hull.cyl(0.24, 0.24, 0.045, 0xffbf32, side * 0.65, 0.32, 0);
+    }
+    return hull.build(0.018);
+  });
   private crew: THREE.Group[] = [];
   private readonly history: { x: number; y: number; z: number; t: number }[] = [];
   private bufferHeight = 720;
@@ -121,7 +140,7 @@ export class Stage {
       this.sun.shadow.normalBias = 0.035;
     }
 
-    this.ocean = new Ocean(quality.oceanSegments);
+    this.ocean = new Ocean(quality.oceanSegments, quality.level === 'low');
     this.effects = new Effects(quality.particles);
     this.blob = new THREE.Mesh(
       new THREE.PlaneGeometry(1.5, 1.5),
@@ -137,11 +156,14 @@ export class Stage {
       this.sun.target,
       this.rim,
       this.rim.target,
+      ...this.drones,
+      this.targetRing,
       this.captain.root,
       this.effects.group,
       this.blob,
       this.floe
     );
+    this.targetRing.rotation.x = -Math.PI / 2;
     this.floe.visible = false;
     if (quality.postfx) this.postfx = new PostFx(this.renderer, this.scene, this.camera, 1280, 720);
     this.resize();
@@ -281,12 +303,23 @@ export class Stage {
     this.captain.reset();
   }
 
-  setCrew(defs: CrewmateDef[]): void {
+  private castKey = '';
+
+  setCrew(defs: CrewmateDef[], leader?: CrewmateDef, looks: Record<string, Look> = {}): void {
+    const look = looks[leader?.id ?? 'captain'] ?? original;
+    const key = JSON.stringify([leader?.id, look]);
+    if (key !== this.castKey) {
+      this.castKey = key;
+      this.scene.remove(this.captain.root);
+      this.captain.dispose();
+      this.captain = new Captain(leader, look);
+      this.scene.add(this.captain.root);
+    }
     for (const mate of this.crew) {
       this.scene.remove(mate);
       disposeTree(mate);
     }
-    this.crew = defs.slice(0, 5).map((def) => buildCrewmate(def));
+    this.crew = defs.filter((def) => def !== leader).slice(0, 5).map((def) => buildCrewmate(def, looks[def.id]));
     // followers stay small so they never hide the captain from the chase camera
     for (const mate of this.crew) {
       mate.scale.setScalar(0.74);
@@ -317,6 +350,26 @@ export class Stage {
     this.blob.scale.setScalar(1 / (1 + Math.max(0, runner.y) * 0.28));
 
     this.updateCrew(f);
+    this.targetRing.visible = !!f.patrol?.targeting;
+    if (f.patrol && this.targetRing.visible) {
+      this.targetRing.position.set(f.patrol.target, 0.08, runner.z);
+      this.targetRing.material.opacity = 0.72 + 0.26 * Math.sin(f.runTime * 22);
+    }
+    this.drones.forEach((drone, i) => {
+      const patrol = f.patrol;
+      drone.visible = !!patrol;
+      if (!patrol) return;
+      const side = i ? 1 : -1;
+      const dive = i === patrol.attacker ? patrol.dive : 0;
+      const hover = Math.sin(f.runTime * 5 + i * Math.PI);
+      const flank = runner.x + side * (2.1 + 0.2 * hover);
+      drone.position.set(
+        THREE.MathUtils.lerp(flank, patrol.target, dive),
+        THREE.MathUtils.lerp(1.45 + 0.2 * hover, 1.06, dive),
+        runner.z + 1.9 * (1 - dive)
+      );
+      drone.rotation.set(-0.2, side * 0.45 * (1 - dive), side * (0.12 * hover + dive * 0.4));
+    });
 
     const frame: ObstacleFrame = { t: f.runTime, runnerZ: runner.z, speed: runner.speed, telegraph: f.telegraph, dt };
     for (const c of this.chunks.values()) {
@@ -397,7 +450,9 @@ export class Stage {
 
   dispose(): void {
     this.clearCourse();
-    this.setCrew([]);
+    disposeTree(this.targetRing);
+    for (const drone of this.drones) disposeTree(drone);
+    for (const mate of this.crew) disposeTree(mate);
     if (this.pursuer) {
       this.scene.remove(this.pursuer.group);
       this.pursuer.dispose();

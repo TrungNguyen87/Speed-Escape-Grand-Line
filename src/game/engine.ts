@@ -6,6 +6,8 @@ import * as THREE from 'three';
 import { SoundEngine } from './audio';
 import { CAMERA_VIEWS, CameraRig, type CameraShot } from './camera';
 import { nextLesson, type Lesson } from './coach';
+import { Patrol } from './chase';
+import type { Look } from './looks';
 import { InputController } from './input';
 import { LaneAssist } from './laneAssist';
 import { buildStoryLevel, storyDifficulty } from './pcg/calibration';
@@ -127,7 +129,7 @@ export class GrandLineEngine {
   private saga: SagaConfig = getSagaConfig(1);
   private level: Level | null = null;
   private builder: LevelBuilder | null = null;
-  private endless: { start: number; salt: number; plan: ChunkArchetype[]; rng: Rng } = { start: 1, salt: 1, plan: [], rng: createRng(1) };
+  private endless: { next: number; start: number; salt: number; plan: ChunkArchetype[]; rng: Rng } = { next: 0, start: 1, salt: 1, plan: [], rng: createRng(1) };
   private world = new SimWorld();
   private cfg: RunnerConfig = createRunnerConfig(16);
   private state: RunnerState = createRunnerState(this.cfg);
@@ -151,6 +153,7 @@ export class GrandLineEngine {
   private readonly flashColor = new THREE.Color();
   private hudClock = 0;
   private dustClock = 0;
+  private patrol = new Patrol();
   private waveZ = 22;
   private banner: string | null = null;
   private bannerT = 0;
@@ -211,7 +214,7 @@ export class GrandLineEngine {
     this.stage = new Stage(this.container, resolveQuality(setting));
     this.stage.setSaga(this.saga);
     this.stage.setFinish(this.level?.length ?? null);
-    this.stage.setCrew(this.equippedDefs());
+    this.refreshCast();
     this.stream(99);
     for (const id of this.world.disabled) this.stage.destroyObstacle(id);
     this.rig.snap();
@@ -234,7 +237,7 @@ export class GrandLineEngine {
     this.pickups.clear();
     this.stage.setSaga(this.saga);
     this.stage.setFinish(length);
-    this.stage.setCrew(this.equippedDefs());
+    this.refreshCast();
   }
 
   private loadTitle(levelId: number): void {
@@ -250,6 +253,23 @@ export class GrandLineEngine {
     this.rig.snap();
     this.stream(99);
     this.emit();
+  }
+
+  setDressing(open: boolean): void {
+    this.rig.dressing = open;
+  }
+
+  private refreshCast(): void {
+    const leader = CREWMATE_DEFS.find(c => c.id === this.save.leader && this.save.unlockedCrew.includes(c.id));
+    this.stage.setCrew(this.equippedDefs(), leader, this.save.looks);
+  }
+
+  dressRunner(id: string, look?: Look): void {
+    if (this.phase !== 'title' || (id !== 'captain' && !this.save.unlockedCrew.includes(id))) return;
+    this.save.leader = id;
+    if (look) this.save.looks = { ...this.save.looks, [id]: look };
+    this.refreshCast();
+    this.persist();
   }
 
   private equippedDefs(): CrewmateDef[] {
@@ -279,12 +299,12 @@ export class GrandLineEngine {
   private extendEndless(toIndex: number): void {
     const builder = this.builder!;
     const e = this.endless;
-    while (builder.chunks.length <= toIndex) {
-      const index = builder.chunks.length;
+    while (e.next <= toIndex) {
+      const index = e.next++;
       const levelId = this.endlessLevel(index);
       const pressure = calcPressure(levelId);
-      if (index >= e.plan.length) e.plan.push(...buildSequence(14, levelId, pressure, e.rng).slice(1, -1));
-      const archetype: ChunkArchetype = index === 0 ? 'START_DOCK' : e.plan[index];
+      if (!e.plan.length) e.plan.push(...buildSequence(14, levelId, pressure, e.rng).slice(1, -1));
+      const archetype: ChunkArchetype = index === 0 ? 'START_DOCK' : e.plan.shift()!;
       const chunk = builder.add({
         index,
         archetype,
@@ -296,6 +316,16 @@ export class GrandLineEngine {
         seed: hashSeed(this.saga.sagaId, index * 131 + levelId, e.salt),
       });
       this.world.addChunk(chunk);
+      // Endless runs never replay a tape or revisit retired chunks.
+      builder.tape.length = 0;
+      builder.chunks.length = 0;
+      if (index >= 10) {
+        const old = index - 10;
+        for (const o of this.world.obstaclesIn(old) ?? []) this.world.disabled.delete(o.id);
+        this.world.removeChunk(old);
+        builder.world.removeChunk(old);
+        this.pickups.delete(old);
+      }
     }
   }
 
@@ -348,6 +378,7 @@ export class GrandLineEngine {
     this.prev.x = x;
     this.prev.y = 0;
     this.prev.z = z;
+    this.patrol = new Patrol();
     this.waveZ = z + 22;
     this.accumulator = 0;
     this.tick = 0;
@@ -380,6 +411,7 @@ export class GrandLineEngine {
   }
 
   startLevel(levelId: number): void {
+    this.bankNonstop();
     const id = clamp(Math.floor(levelId), 1, 1000);
     this.audio.unlock();
     this.mode = 'story';
@@ -415,27 +447,30 @@ export class GrandLineEngine {
     this.showBanner(`AUTOPILOT · LV. ${id}`);
   }
 
-  startEndless(): void {
+  startEndless(nonstop = false): void {
     this.audio.unlock();
     const start = clamp(this.save.highestLevel, 1, 1000);
     const salt = (Math.random() * 0xffffffff) >>> 0;
-    this.mode = 'endless';
+    this.mode = nonstop ? 'nonstop' : 'endless';
     this.levelId = start;
     this.saga = getSagaConfig(start);
     this.level = null;
-    this.endless = { start, salt, plan: [], rng: createRng(salt) };
+    this.endless = { next: 0, start, salt, plan: [], rng: createRng(salt) };
     this.builder = new LevelBuilder(hashSeed(this.saga.sagaId, start, salt), calcMinSpeed(start));
     this.world = new SimWorld();
     this.difficulty = storyDifficulty(start);
     this.state = createRunnerState(this.cfg);
     this.mountCourse(null);
     this.beginRun();
-    this.showBanner('ENDLESS GRAND LINE');
+    this.showBanner(nonstop ? 'NONSTOP · AUTO RESCUE ON' : 'ENDLESS GRAND LINE');
   }
 
   restartLevel(fromCheckpoint = false): void {
     if (fromCheckpoint && this.run.checkpoint && this.phase === 'gameover') this.respawn();
-    else if (this.mode === 'endless') this.startEndless();
+    else if (this.mode === 'nonstop') {
+      this.bankNonstop();
+      this.startEndless(true);
+    } else if (this.mode === 'endless') this.startEndless();
     else if (this.mode === 'daily') this.startDaily();
     else if (this.mode === 'watch') this.startWatch(this.levelId);
     else this.startLevel(this.levelId);
@@ -485,7 +520,12 @@ export class GrandLineEngine {
     else this.pause();
   }
 
+  private bankNonstop(): void {
+    if (this.mode === 'nonstop' && !this.run.banked) this.bank(false);
+  }
+
   returnToTitle(): void {
+    this.bankNonstop();
     this.loadTitle(this.save.selectedLevel);
   }
 
@@ -621,6 +661,14 @@ export class GrandLineEngine {
     this.collect();
     if (!watching) this.teach();
 
+    if (this.mode === 'nonstop' && s.fell) {
+      s.fell = false;
+      s.y = this.prev.y = 1;
+      s.vy = this.cfg.jumpVelocity;
+      s.diving = false;
+      s.jumpsLeft = this.cfg.maxJumps - 1;
+      this.rescue();
+    }
     if (s.fell) return this.finish('fell', 'Fell into the Grand Line sea!');
     if (s.hit !== NO_HIT && !this.absorbHit()) {
       const obstacle = s.hit === LAVA_HIT ? null : this.findObstacle((o) => o.id === s.hit);
@@ -636,7 +684,25 @@ export class GrandLineEngine {
       ? calcWaveVelocity(this.paceLevel()) * (1 + Math.min(0.45, -s.z / 5000))
       : this.level!.waveSpeed;
     this.waveZ = Math.min(this.waveZ - chase * TICK, s.z + 44);
-    if (!watching && s.cannonT <= 0 && this.waveZ <= s.z + 1.4) return this.finish('caught', `Caught by ${this.saga.pursuerName}!`);
+    if (!watching) {
+      const action = this.patrol.step(s);
+      if (action === 'warning') {
+        this.emit();
+        this.audio.playHint();
+      } else if (action === 'evade') {
+        this.reward({ label: 'DODGED', color: '#67e8f9' });
+      } else if (action === 'tag') {
+        this.run.combo = 0;
+        this.waveZ = Math.min(this.waveZ, Math.max(s.z + 3, this.waveZ - 6));
+        this.audio.playHit();
+        this.flashScreen(0xff4433, 0.3);
+        this.showBanner('TAGGED · COMBO LOST');
+      }
+      if (s.cannonT <= 0 && this.waveZ <= s.z + 1.4) {
+        if (this.mode === 'nonstop') this.rescue();
+        else return this.finish('caught', `Caught by ${this.saga.pursuerName}!`);
+      }
+    }
     this.stream(1);
   }
 
@@ -774,6 +840,16 @@ export class GrandLineEngine {
     if (o) this.stage.effects.burst(o.x, 1.1, o.z, color, 20, { speed: 7, size: 0.38 });
   }
 
+  private rescue(): void {
+    const s = this.state;
+    s.invuln = 1.8;
+    this.waveZ = s.z + 22;
+    this.run.combo = 0;
+    this.audio.playShieldBlock();
+    this.stage.effects.shockwave(s.x, 0, s.z, 0x67e8f9, 3);
+    this.showBanner('RESCUED · KEEP RUNNING');
+  }
+
   private absorbHit(): boolean {
     const s = this.state;
     const run = this.run;
@@ -781,6 +857,11 @@ export class GrandLineEngine {
     run.combo = 0;
     this.rig.addShake(0.58);
     this.hitstop = 0.055;
+    if (run.shields <= 0 && this.mode === 'nonstop') {
+      if (s.hit !== LAVA_HIT) this.breakObstacle(s.hit, 0x38bdf8);
+      this.rescue();
+      return true;
+    }
     if (run.shields <= 0) {
       this.flashScreen(0xff4433, 0.7);
       return false;
@@ -1117,6 +1198,7 @@ export class GrandLineEngine {
       runTime: s.t - (1 - a) * TICK,
       runner: { x, y, z, speed: s.speed },
       pose: {
+        dressing: this.rig.dressing,
         time: this.clock,
         speed: s.speed,
         vy: s.vy,
@@ -1129,6 +1211,7 @@ export class GrandLineEngine {
         mode: title || phase === 'countdown' ? 'idle' : won && s.speed < 3 ? 'victory' : ended && !won ? 'ko' : 'run',
       },
       telegraph: calcTelegraphDuration(this.paceLevel(), this.save.hakiObservation),
+      patrol: !title && !ended && this.mode !== 'watch' ? this.patrol : null,
       pursuerZ: title ? null : this.waveZ,
       overGround: this.world.tileAt(x, z) !== Tile.GAP,
       iceFloe: fruit === 'ICE' && s.grounded && this.world.tileAt(x, z) === Tile.GAP,
@@ -1203,7 +1286,7 @@ export class GrandLineEngine {
       parTime: this.level?.parTime ?? 0,
       hasCheckpoint: run.checkpoint !== null,
       lastResult: this.lastResult,
-      bannerText: this.banner,
+      bannerText: this.patrol.targeting && this.phase === 'playing' ? 'DRONE! SWITCH LANES OR SLIDE' : this.banner,
       countdown: this.phase === 'countdown' ? this.countdown : 0,
       cameraView: this.rig.view,
       difficulty: this.builder ? storyDifficulty(pace) : this.difficulty,
@@ -1260,7 +1343,7 @@ export class GrandLineEngine {
     if (isNew) {
       this.save.unlockedCrew.push(def.id);
       if (this.save.equippedCrew.length < getMaxCrewSlots(this.save.rebirths)) this.save.equippedCrew.push(def.id);
-      this.stage.setCrew(this.equippedDefs());
+      this.refreshCast();
     } else {
       this.save.speedStat += 15;
     }
@@ -1279,7 +1362,7 @@ export class GrandLineEngine {
     }
     this.audio.unlock();
     this.audio.playClick();
-    this.stage.setCrew(this.equippedDefs());
+    this.refreshCast();
     this.persist();
   }
 
